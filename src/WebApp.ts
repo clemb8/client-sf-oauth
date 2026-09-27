@@ -1,13 +1,12 @@
-import axios, { AxiosResponse } from "axios";
-import { WebAuthCodeParameters } from "./interfaces/WebAuthCodeParameters";
-import { includeParametersQuery } from "./utils";
-import { requireHttpsUrl, requireNonEmptyString } from "./validation";
-import { redactTransportError } from "./errors";
-import { joinUrl } from "./url";
-import { assertValidVerifier, createPkcePair, deriveChallenge } from "./pkce";
+import axios, { AxiosResponse } from 'axios';
+import { WebAuthCodeParameters } from './interfaces/WebAuthCodeParameters';
+import { includeParametersQuery } from './utils';
+import { requireHttpsUrl, requireNonEmptyString } from './validation';
+import { redactTransportError } from './errors';
+import { joinUrl } from './url';
+import { assertValidVerifier, createPkcePair, deriveChallenge } from './pkce';
 
 export default class WebApp {
-
   private parameters: WebAuthCodeParameters;
 
   /**
@@ -84,10 +83,7 @@ export default class WebApp {
     const authorizeUrl = joinUrl(this.parameters.host, 'services/oauth2/authorize');
     // Extra parameters (scope, state, code_challenge, ...) are encoded by
     // `includeParametersQuery`. No credential-bearing key is ever included.
-    const endpoint = includeParametersQuery(
-      this.parameters,
-      `${authorizeUrl}?${query.toString()}`,
-    );
+    const endpoint = includeParametersQuery(this.parameters, `${authorizeUrl}?${query.toString()}`);
 
     try {
       const response = await axios.get(endpoint);
@@ -131,7 +127,7 @@ export default class WebApp {
       body.append('code_verifier', verifier);
     }
 
-    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' }
+    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
 
     try {
       const axiosResponse: AxiosResponse = await axios.post(endpoint, body, { headers });

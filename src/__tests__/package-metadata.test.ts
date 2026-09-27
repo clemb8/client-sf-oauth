@@ -29,8 +29,19 @@ const DESCRIPTION_TERMS = ['Salesforce', 'OAuth', 'JWT', 'PKCE', 'TypeScript'];
 
 /** FR1.3: the minimum keyword set. */
 const REQUIRED_KEYWORDS = [
-  'salesforce', 'salesforce-api', 'oauth', 'oauth2', 'jwt', 'jwt-bearer', 'pkce',
-  'authorization-code', 'connected-app', 'access-token', 'sfdc', 'typescript', 'nodejs',
+  'salesforce',
+  'salesforce-api',
+  'oauth',
+  'oauth2',
+  'jwt',
+  'jwt-bearer',
+  'pkce',
+  'authorization-code',
+  'connected-app',
+  'access-token',
+  'sfdc',
+  'typescript',
+  'nodejs',
 ];
 
 const REPOSITORY_URL = 'https://github.com/clemb8/client-sf-oauth';
@@ -64,7 +75,10 @@ function readManifest(): PackageManifest {
 
 /** GitHub's heading-anchor rule: lower-case, drop punctuation, spaces to hyphens. */
 function anchorFor(heading: string): string {
-  return heading.toLowerCase().replace(/[^\w\- ]/g, '').replace(/ /g, '-');
+  return heading
+    .toLowerCase()
+    .replace(/[^\w\- ]/g, '')
+    .replace(/ /g, '-');
 }
 
 /** One `### vX.Y.Z` entry of `CHANGELOG.md`: its version and its text up to the next entry. */
@@ -178,7 +192,9 @@ describe('license file (FR2)', () => {
     expect(license.match(/Copyright \(c\) 2022-2026 clemb8/g)).toHaveLength(1);
     expect(license).not.toContain('Mohith');
     // The permission notice must be the unmodified MIT text.
-    expect(license).toContain('Permission is hereby granted, free of charge, to any person obtaining a copy');
+    expect(license).toContain(
+      'Permission is hereby granted, free of charge, to any person obtaining a copy'
+    );
     expect(license).toContain('THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND');
   });
 });
@@ -195,9 +211,10 @@ describe('README (FR3)', () => {
     expect(badges.length).toBeGreaterThanOrEqual(3);
 
     const headings = new Set(
-      readme.split('\n')
+      readme
+        .split('\n')
         .filter((line) => /^#{1,6} /.test(line))
-        .map((line) => anchorFor(line.replace(/^#+ /, ''))),
+        .map((line) => anchorFor(line.replace(/^#+ /, '')))
     );
     const anchors = [...readme.matchAll(/\]\(#([^)]+)\)/g)].map((match) => match[1]);
     expect(anchors.length).toBeGreaterThan(0);
@@ -258,7 +275,8 @@ describe('llms.txt (FR4)', () => {
 
     expect(llms).not.toMatch(/secret=|password=|BEGIN (RSA )?PRIVATE KEY/i);
     const hosts = [...llms.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((match) => match[1]);
-    const allowed = /(^|\.)salesforce\.com$|^raw\.githubusercontent\.com$|^github\.com$|^www\.npmjs\.com$/;
+    const allowed =
+      /(^|\.)salesforce\.com$|^raw\.githubusercontent\.com$|^github\.com$|^www\.npmjs\.com$/;
     for (const host of hosts) {
       expect(host, `unexpected hostname ${host}`).toMatch(allowed);
     }
@@ -281,14 +299,19 @@ describe('AGENTS.md (FR5)', () => {
 });
 
 describe('examples (FR6)', () => {
-  it('FR6.1–FR6.3: depend on the topmost release entry\'s minor line, keep the PKCE/state handling, and each carries a README that points home', () => {
+  it("FR6.1–FR6.3: depend on the topmost release entry's minor line, keep the PKCE/state handling, and each carries a README that points home", () => {
     // Examples move with the release that documents them (US12.1 AC12.1.1).
     const { major, minor } = topReleaseEntry();
     const releaseLine = new RegExp(`^\\^${major}\\.${minor}\\.\\d+$`);
 
     for (const example of ['examples/JWTandPass', 'examples/WebApp', 'examples/js/pass']) {
-      const manifest = JSON.parse(read(`${example}/package.json`)) as { dependencies?: Record<string, string> };
-      expect(manifest.dependencies?.['client-sf-oauth'], `${example} dependency must be ^${major}.${minor}.x`).toMatch(releaseLine);
+      const manifest = JSON.parse(read(`${example}/package.json`)) as {
+        dependencies?: Record<string, string>;
+      };
+      expect(
+        manifest.dependencies?.['client-sf-oauth'],
+        `${example} dependency must be ^${major}.${minor}.x`
+      ).toMatch(releaseLine);
 
       const readme = read(`${example}/README.md`);
       expect(readme, `${example}/README.md must link the root README`).toContain('../../README.md');
@@ -311,7 +334,9 @@ describe('stale text (FR7)', () => {
     expect(e2eTest).not.toContain('never sends a code_verifier');
     expect(e2eTest).not.toContain('without a verifier');
     expect(e2eTest).toContain('code_challenge_method');
-    expect(e2eReadme).not.toMatch(/authorize\?client_id=<SF_WEB_CLIENT_ID>&redirect_uri=<SF_WEB_REDIRECT_URI>&response_type=code\s*$/m);
+    expect(e2eReadme).not.toMatch(
+      /authorize\?client_id=<SF_WEB_CLIENT_ID>&redirect_uri=<SF_WEB_REDIRECT_URI>&response_type=code\s*$/m
+    );
     expect(e2eReadme).toContain('SF_WEB_CODE_VERIFIER');
   });
 
@@ -319,7 +344,9 @@ describe('stale text (FR7)', () => {
     const changelog = read('CHANGELOG.md');
 
     // Historical facts, pinned as the text of the entries they belong to.
-    expect(releaseEntry('0.7.1')?.text, 'the v0.7.1 entry must keep its suite size').toContain('grows from 19 to 41 tests');
+    expect(releaseEntry('0.7.1')?.text, 'the v0.7.1 entry must keep its suite size').toContain(
+      'grows from 19 to 41 tests'
+    );
     // The historical 0.7.0 line was wrong (13); it had 19.
     expect(changelog).toContain('Vitest, 19 tests');
     expect(changelog).not.toContain('Vitest, 13 tests');
@@ -332,7 +359,9 @@ describe('stale text (FR7)', () => {
     const unreleased = compareVersions(top.version, readManifest().version ?? '0.0.0') > 0;
     const stated = unreleased ? SUITE_SIZE_SENTENCE.exec(top.text) : null;
     if (stated !== null) {
-      expect(Number(stated[1]), `the v${top.version} entry must state the live suite size`).toBe(countUnitTests());
+      expect(Number(stated[1]), `the v${top.version} entry must state the live suite size`).toBe(
+        countUnitTests()
+      );
     }
   });
 });
@@ -345,7 +374,7 @@ describe('community files (FR8)', () => {
     // The supported row names the topmost release entry's minor line (US12.1 AC12.1.1).
     const { major, minor } = topReleaseEntry();
     expect(security, `SECURITY.md must list ${major}.${minor}.x as supported`).toMatch(
-      new RegExp(`^\\| ${major}\\.${minor}\\.x \\| Yes\\b`, 'm'),
+      new RegExp(`^\\| ${major}\\.${minor}\\.x \\| Yes\\b`, 'm')
     );
     expect(security).toContain('security/advisories/new');
     expect(security).toMatch(/https:/);
@@ -355,7 +384,15 @@ describe('community files (FR8)', () => {
   it('FR8.2: CONTRIBUTING.md names every script and the release rule', () => {
     const contributing = read('CONTRIBUTING.md');
 
-    for (const script of ['npm ci', 'npm test', 'npm run lint', 'npm run typecheck:e2e', 'e2e/README.md', 'npm version', 'prepare']) {
+    for (const script of [
+      'npm ci',
+      'npm test',
+      'npm run lint',
+      'npm run typecheck:e2e',
+      'e2e/README.md',
+      'npm version',
+      'prepare',
+    ]) {
       expect(contributing, `CONTRIBUTING.md must mention ${script}`).toContain(script);
     }
     expect(contributing).toMatch(/20 or newer|>=20/);
@@ -365,8 +402,14 @@ describe('community files (FR8)', () => {
 describe('consistency across surfaces (NFR5)', () => {
   it('names the same mechanisms in package.json, the README opening, and the llms.txt summary', () => {
     const description = readManifest().description ?? '';
-    const readmeOpening = read('README.md').split('\n').find((line) => line.startsWith('Get a Salesforce')) ?? '';
-    const llmsSummary = read('llms.txt').split('\n').find((line) => line.startsWith('> ')) ?? '';
+    const readmeOpening =
+      read('README.md')
+        .split('\n')
+        .find((line) => line.startsWith('Get a Salesforce')) ?? '';
+    const llmsSummary =
+      read('llms.txt')
+        .split('\n')
+        .find((line) => line.startsWith('> ')) ?? '';
 
     for (const term of DESCRIPTION_TERMS) {
       expect(description, `package.json description must name ${term}`).toContain(term);
@@ -393,25 +436,39 @@ describe('native ESM import guidance (Build and Test loop-back 1, A4)', () => {
   // The documented shape must work; the shape the docs warn against must fail.
   // A future ESM build or `exports` map flips the second half, which is the
   // signal to rewrite the Install section — not to weaken this test.
-  it('dist/index.js loads from native ESM via default import + destructure, and not via a named import [skipped until `npm run build` creates dist/]', { skip: !distExists, timeout: SPAWN_TIMEOUT_MS }, () => {
-    const specifier = JSON.stringify(pathToFileURL(distIndex).href);
+  it(
+    'dist/index.js loads from native ESM via default import + destructure, and not via a named import [skipped until `npm run build` creates dist/]',
+    { skip: !distExists, timeout: SPAWN_TIMEOUT_MS },
+    () => {
+      const specifier = JSON.stringify(pathToFileURL(distIndex).href);
 
-    const documented = runEsm(
-      `import pkg from ${specifier}; const { SF_JWTConnect } = pkg; if (typeof SF_JWTConnect !== 'function') process.exit(1);`,
-    );
-    expect(documented.status, documented.stderr).toBe(0);
+      const documented = runEsm(
+        `import pkg from ${specifier}; const { SF_JWTConnect } = pkg; if (typeof SF_JWTConnect !== 'function') process.exit(1);`
+      );
+      expect(documented.status, documented.stderr).toBe(0);
 
-    const named = runEsm(`import { SF_JWTConnect } from ${specifier}; console.log(typeof SF_JWTConnect);`);
-    expect(named.status, 'a named ESM import must fail in 0.7.x, as the README states').not.toBe(0);
-    expect(named.stderr).toContain("Named export 'SF_JWTConnect' not found");
-  });
+      const named = runEsm(
+        `import { SF_JWTConnect } from ${specifier}; console.log(typeof SF_JWTConnect);`
+      );
+      expect(named.status, 'a named ESM import must fail in 0.7.x, as the README states').not.toBe(
+        0
+      );
+      expect(named.stderr).toContain("Named export 'SF_JWTConnect' not found");
+    }
+  );
 
   it('README and llms.txt document the default-import shape and no longer claim named-export detection', () => {
     for (const file of ['README.md', 'llms.txt']) {
       const text = read(file);
-      expect(text, `${file} must not claim named-export detection`).not.toContain('detects the CommonJS named exports');
-      expect(text, `${file} must show the native-ESM default import`).toContain("import pkg from 'client-sf-oauth'");
-      expect(text, `${file} must say named ESM imports are unavailable`).toContain("Named export 'SF_JWTConnect' not found");
+      expect(text, `${file} must not claim named-export detection`).not.toContain(
+        'detects the CommonJS named exports'
+      );
+      expect(text, `${file} must show the native-ESM default import`).toContain(
+        "import pkg from 'client-sf-oauth'"
+      );
+      expect(text, `${file} must say named ESM imports are unavailable`).toContain(
+        "Named export 'SF_JWTConnect' not found"
+      );
     }
   });
 });

@@ -18,3 +18,4 @@ vitest.e2e.config.mts
 .env.*
 *.pem
 *.key
+.prettierrc

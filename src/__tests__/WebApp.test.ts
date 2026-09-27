@@ -31,11 +31,15 @@ describe('SF_WebAppConnect', () => {
     // Nothing injected: only the parameters the flow actually defines.
     // `code_challenge` / `code_challenge_method` are the PKCE pair the library
     // now generates for every authorize request.
-    expect([...url.searchParams.keys()].sort())
-      .toEqual([
-        'client_id', 'code_challenge', 'code_challenge_method',
-        'redirect_uri', 'response_type', 'scope', 'state',
-      ]);
+    expect([...url.searchParams.keys()].sort()).toEqual([
+      'client_id',
+      'code_challenge',
+      'code_challenge_method',
+      'redirect_uri',
+      'response_type',
+      'scope',
+      'state',
+    ]);
 
     expect(url.searchParams.get('client_id')).toBe(HOSTILE_VALUE);
     expect(url.searchParams.get('redirect_uri')).toBe(HOSTILE_VALUE);
@@ -53,8 +57,9 @@ describe('SF_WebAppConnect', () => {
     expect(result).toBe(RESPONSE_URL);
 
     const url = new URL(String(vi.mocked(axios.get).mock.calls[0][0]));
-    expect(`${url.origin}${url.pathname}`)
-      .toBe('https://login.salesforce.invalid/services/oauth2/authorize');
+    expect(`${url.origin}${url.pathname}`).toBe(
+      'https://login.salesforce.invalid/services/oauth2/authorize'
+    );
     // The authorize call must never carry the Connected App secret.
     expect(url.search).not.toContain(VALID_WEBAPP_PARAMETERS.clientSecret);
   });
@@ -64,8 +69,9 @@ describe('SF_WebAppConnect', () => {
     const response = { status: 200, data: { access_token: 'test-access-token' } };
     vi.mocked(axios.post).mockResolvedValue(response);
 
-    await new SF_WebAppConnect(VALID_WEBAPP_PARAMETERS)
-      .requestAccessTokenWithCode('test-auth-code');
+    await new SF_WebAppConnect(VALID_WEBAPP_PARAMETERS).requestAccessTokenWithCode(
+      'test-auth-code'
+    );
 
     const [url, body, config] = vi.mocked(axios.post).mock.calls[0];
 
@@ -150,8 +156,9 @@ describe('SF_WebAppConnect', () => {
 
       expect(client.codeVerifier).toBe(supplied);
       const url = new URL(String(vi.mocked(axios.get).mock.calls[0][0]));
-      expect(url.searchParams.get('code_challenge'))
-        .toBe(createHash('sha256').update(supplied, 'ascii').digest('base64url'));
+      expect(url.searchParams.get('code_challenge')).toBe(
+        createHash('sha256').update(supplied, 'ascii').digest('base64url')
+      );
     });
 
     it('lets an explicit exchange verifier win over the instance one', async () => {
@@ -172,8 +179,9 @@ describe('SF_WebAppConnect', () => {
 
     it('rejects a verifier that violates RFC 7636 without echoing it', () => {
       const tooShort = 'short';
-      expect(() => new SF_WebAppConnect({ ...VALID_WEBAPP_PARAMETERS, code_verifier: tooShort }))
-        .toThrow(/codeVerifier/);
+      expect(
+        () => new SF_WebAppConnect({ ...VALID_WEBAPP_PARAMETERS, code_verifier: tooShort })
+      ).toThrow(/codeVerifier/);
 
       try {
         // eslint-disable-next-line no-new

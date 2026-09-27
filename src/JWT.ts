@@ -1,18 +1,17 @@
-import { JWTParameters } from "./interfaces/JWTParameters";
-import { sign } from "jsonwebtoken";
-import axios, { AxiosResponse } from "axios";
+import { JWTParameters } from './interfaces/JWTParameters';
+import { sign } from 'jsonwebtoken';
+import axios, { AxiosResponse } from 'axios';
 import fs from 'fs';
-import { InvalidParameterError, requireNonEmptyString } from "./validation";
-import { redactTransportError } from "./errors";
-import { joinUrl } from "./url";
+import { InvalidParameterError, requireNonEmptyString } from './validation';
+import { redactTransportError } from './errors';
+import { joinUrl } from './url';
 
 export default class JWT {
-
   private iss: string;
   private sub: string;
   private aud: string;
   private exp: number;
-  private key: string
+  private key: string;
   private service: string = 'services/oauth2/token';
   private grantType: string = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 
@@ -31,12 +30,13 @@ export default class JWT {
 
     this.exp = parameters.expiration
       ? parameters.expiration
-      : Math.floor(Date.now() / 1000) + (60 * 60);
+      : Math.floor(Date.now() / 1000) + 60 * 60;
     // The audience is chosen from a fixed pair of Salesforce origins; it is
     // never caller-supplied, so there is no host to validate here.
-    this.aud = parameters.environment === 'dev'
-      ? 'https://test.salesforce.com'
-      : 'https://login.salesforce.com';
+    this.aud =
+      parameters.environment === 'dev'
+        ? 'https://test.salesforce.com'
+        : 'https://login.salesforce.com';
   }
 
   /**
@@ -52,24 +52,19 @@ export default class JWT {
     } catch (cause) {
       const code = (cause as NodeJS.ErrnoException | undefined)?.code;
       const detail = code ? ` (${code})` : '';
-      throw new InvalidParameterError(
-        'secret',
-        `could not be read as a private key file${detail}`,
-      );
+      throw new InvalidParameterError('secret', `could not be read as a private key file${detail}`);
     }
   }
 
-  public createJWT(passphrase?: string) : string {
-
-    const claims = { iss: this.iss, sub: this.sub, aud: this.aud, exp: this.exp }
-    const options = { header: { "alg":"RS256" } }
+  public createJWT(passphrase?: string): string {
+    const claims = { iss: this.iss, sub: this.sub, aud: this.aud, exp: this.exp };
+    const options = { header: { alg: 'RS256' } };
     const secret = passphrase ? { key: this.key, passphrase } : this.key;
 
     return sign(claims, secret, options);
   }
 
-  public async requestAccessToken(jwt: string) : Promise<AxiosResponse> {
-
+  public async requestAccessToken(jwt: string): Promise<AxiosResponse> {
     const endpoint = joinUrl(this.aud, this.service);
     const params = new URLSearchParams();
     params.append('grant_type', this.grantType);
@@ -84,9 +79,8 @@ export default class JWT {
     }
   }
 
-  public async createJWTAndGetAccessToken(passphrase?: string) : Promise<AxiosResponse> {
+  public async createJWTAndGetAccessToken(passphrase?: string): Promise<AxiosResponse> {
     const jwt = this.createJWT(passphrase);
     return await this.requestAccessToken(jwt);
   }
-
 }

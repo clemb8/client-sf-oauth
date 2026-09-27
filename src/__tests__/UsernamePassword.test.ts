@@ -26,7 +26,11 @@ describe('SF_PassConnect', () => {
 
     // No injected parameter: exactly the five the grant defines.
     expect([...body.keys()].sort()).toEqual([
-      'client_id', 'client_secret', 'grant_type', 'password', 'username',
+      'client_id',
+      'client_secret',
+      'grant_type',
+      'password',
+      'username',
     ]);
 
     // Every value round-trips intact.
@@ -55,7 +59,7 @@ describe('SF_PassConnect', () => {
     expect(parsed.get('client_id')).toBe(VALID_PASS_PARAMETERS.clientId);
     expect(parsed.get('client_secret')).toBe(VALID_PASS_PARAMETERS.clientSecret);
     expect(parsed.get('password')).toBe(
-      `${VALID_PASS_PARAMETERS.password}${VALID_PASS_PARAMETERS.usertoken}`,
+      `${VALID_PASS_PARAMETERS.password}${VALID_PASS_PARAMETERS.usertoken}`
     );
   });
 });

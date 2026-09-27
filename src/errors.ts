@@ -37,7 +37,7 @@ export class OAuthRequestError extends Error {
       error?: string;
       errorDescription?: string;
       code?: string;
-    } = {},
+    } = {}
   ) {
     super(message);
     this.name = 'OAuthRequestError';
@@ -99,7 +99,7 @@ export function redactTransportError(cause: unknown, operation: string): OAuthRe
     const suffix = detail.length > 0 ? ` — ${detail}` : '';
     return new OAuthRequestError(
       `client-sf-oauth: ${operation} failed with HTTP ${status}${suffix}`,
-      { status, error, errorDescription, code },
+      { status, error, errorDescription, code }
     );
   }
 
@@ -108,6 +108,6 @@ export function redactTransportError(cause: unknown, operation: string): OAuthRe
   const suffix = code !== undefined ? ` (${code})` : '';
   return new OAuthRequestError(
     `client-sf-oauth: ${operation} failed before a response was received${suffix}`,
-    { code },
+    { code }
   );
 }

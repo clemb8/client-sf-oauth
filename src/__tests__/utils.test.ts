@@ -15,7 +15,7 @@ describe('includeParametersQuery', () => {
   it('appends percent-encoded extra parameters and omits credential-bearing keys', () => {
     const result = includeParametersQuery(
       { ...CREDENTIAL_KEYS, scope: 'api refresh_token', state: 'a b&c=d' },
-      BASE,
+      BASE
     );
 
     expect(result).toBe(`${BASE}&scope=api%20refresh_token&state=a%20b%26c%3Dd`);
@@ -35,7 +35,7 @@ describe('includeParametersQuery', () => {
     // null / undefined values are skipped without leaving a dangling separator.
     const withHoles = includeParametersQuery(
       { ...CREDENTIAL_KEYS, scope: 'api', state: undefined, nonce: null, prompt: 'login' },
-      BASE,
+      BASE
     );
     expect(withHoles).toBe(`${BASE}&scope=api&prompt=login`);
     expect(withHoles).not.toContain('&&');
