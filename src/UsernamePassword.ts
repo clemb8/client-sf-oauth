@@ -1,8 +1,8 @@
-import axios, { AxiosResponse } from "axios";
-import { PassParameters } from "./interfaces/PassParameters";
-import { optionalString, requireHttpsUrl, requireNonEmptyString } from "./validation";
-import { redactTransportError } from "./errors";
-import { joinUrl } from "./url";
+import axios, { AxiosResponse } from 'axios';
+import { PassParameters } from './interfaces/PassParameters';
+import { optionalString, requireHttpsUrl, requireNonEmptyString } from './validation';
+import { redactTransportError } from './errors';
+import { joinUrl } from './url';
 
 /**
  * Salesforce OAuth 2.0 Username-Password flow.
@@ -30,7 +30,6 @@ import { joinUrl } from "./url";
  * Salesforce's own direction, not an intent to drop it.
  */
 export default class UsernamePassword {
-
   private parameters: PassParameters;
   private service: string = 'services/oauth2/token';
   private grantType: string = 'password';
@@ -53,7 +52,6 @@ export default class UsernamePassword {
   }
 
   public async requestAccessToken(): Promise<AxiosResponse> {
-
     // `URLSearchParams` performs correct `application/x-www-form-urlencoded`
     // escaping. The previous implementation concatenated `encodeURI()` output,
     // which leaves `&`, `=`, `+`, `?`, `#` and `/` unescaped — a credential
@@ -67,7 +65,7 @@ export default class UsernamePassword {
     // escaped along with the values themselves.
     body.append('password', `${this.parameters.password}${this.parameters.usertoken}`);
 
-    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' }
+    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
 
     const endpoint = joinUrl(this.parameters.host, this.service);
 
@@ -79,5 +77,4 @@ export default class UsernamePassword {
       throw redactTransportError(cause, 'password grant token request');
     }
   }
-
 }

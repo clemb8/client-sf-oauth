@@ -14,15 +14,14 @@ describe('constructor input validation', () => {
   // FR8.1
   it('rejects a host that is not an absolute https URL, before any network call', () => {
     const rejected = [
-      'login.salesforce.invalid',              // not a URL
-      '/services/oauth2/token',                // relative
-      'http://login.salesforce.invalid',       // cleartext scheme
-      '',                                      // empty
+      'login.salesforce.invalid', // not a URL
+      '/services/oauth2/token', // relative
+      'http://login.salesforce.invalid', // cleartext scheme
+      '', // empty
     ];
 
     for (const host of rejected) {
-      expect(() => new SF_PassConnect({ ...VALID_PASS_PARAMETERS, host }))
-        .toThrowError(/host/);
+      expect(() => new SF_PassConnect({ ...VALID_PASS_PARAMETERS, host })).toThrowError(/host/);
     }
 
     expect(axios.post).not.toHaveBeenCalled();
@@ -33,10 +32,14 @@ describe('constructor input validation', () => {
   it('produces the same endpoint whether or not host carries a trailing slash', async () => {
     vi.mocked(axios.post).mockResolvedValue({ status: 200, data: {} });
 
-    await new SF_PassConnect({ ...VALID_PASS_PARAMETERS, host: 'https://login.salesforce.invalid' })
-      .requestAccessToken();
-    await new SF_PassConnect({ ...VALID_PASS_PARAMETERS, host: 'https://login.salesforce.invalid/' })
-      .requestAccessToken();
+    await new SF_PassConnect({
+      ...VALID_PASS_PARAMETERS,
+      host: 'https://login.salesforce.invalid',
+    }).requestAccessToken();
+    await new SF_PassConnect({
+      ...VALID_PASS_PARAMETERS,
+      host: 'https://login.salesforce.invalid/',
+    }).requestAccessToken();
 
     const urls = vi.mocked(axios.post).mock.calls.map((call) => call[0]);
     expect(urls[0]).toBe('https://login.salesforce.invalid/services/oauth2/token');
@@ -47,10 +50,12 @@ describe('constructor input validation', () => {
   it('names the offending field and never echoes a credential value', () => {
     // Missing / blank required fields are named.
     for (const field of ['clientId', 'clientSecret', 'username', 'password'] as const) {
-      expect(() => new SF_PassConnect({ ...VALID_PASS_PARAMETERS, [field]: '' }))
-        .toThrowError(new RegExp(field));
-      expect(() => new SF_PassConnect({ ...VALID_PASS_PARAMETERS, [field]: '   ' }))
-        .toThrowError(new RegExp(field));
+      expect(() => new SF_PassConnect({ ...VALID_PASS_PARAMETERS, [field]: '' })).toThrowError(
+        new RegExp(field)
+      );
+      expect(() => new SF_PassConnect({ ...VALID_PASS_PARAMETERS, [field]: '   ' })).toThrowError(
+        new RegExp(field)
+      );
     }
 
     // A rejected value is never reflected back to the caller.

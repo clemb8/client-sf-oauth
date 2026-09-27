@@ -70,7 +70,7 @@ export function requireHttpsUrl(value: unknown, field: string): string {
   } catch {
     throw new InvalidParameterError(
       field,
-      'must be an absolute URL (for example "https://login.salesforce.com")',
+      'must be an absolute URL (for example "https://login.salesforce.com")'
     );
   }
 

@@ -1,3 +1,3 @@
 export interface Parameters {
-  clientId: string,
+  clientId: string;
 }

@@ -74,7 +74,7 @@ export function assertValidVerifier(codeVerifier: string): void {
   if (typeof codeVerifier !== 'string' || !/^[A-Za-z0-9\-._~]{43,128}$/.test(codeVerifier)) {
     throw new TypeError(
       'client-sf-oauth: codeVerifier must be 43-128 characters from the unreserved set ' +
-        '[A-Za-z0-9-._~] (RFC 7636 §4.1).',
+        '[A-Za-z0-9-._~] (RFC 7636 §4.1).'
     );
   }
 }

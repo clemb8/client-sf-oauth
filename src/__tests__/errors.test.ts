@@ -28,7 +28,7 @@ async function captureThrown(): Promise<unknown> {
     () => {
       throw new Error('expected requestAccessToken to reject');
     },
-    (error: unknown) => error,
+    (error: unknown) => error
   );
 }
 
@@ -55,7 +55,7 @@ describe('transport error redaction', () => {
 
   // FR7.2 — the caller still gets what it needs to act.
   it('preserves the HTTP status and the Salesforce error description', async () => {
-    const thrown = await captureThrown() as Error & {
+    const thrown = (await captureThrown()) as Error & {
       status?: number;
       error?: string;
       errorDescription?: string;
