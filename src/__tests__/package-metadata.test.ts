@@ -2,7 +2,8 @@
  * Package metadata and documentation guards for the 0.7.1 discoverability
  * release. Every test reads a real repository file; nothing is mocked and no
  * network is used. Requirement IDs refer to the npm-metadata-audit
- * requirements document.
+ * requirements document, except in the "test foundation" block, whose IDs are
+ * the oauth-foundation stories (US12.1, US11.3).
  */
 
 import { spawnSync } from 'node:child_process';
@@ -67,6 +68,11 @@ interface PackageManifest {
   module?: unknown;
   type?: unknown;
   files?: unknown;
+  scripts?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  husky?: unknown;
+  'lint-staged'?: unknown;
+  'simple-git-hooks'?: unknown;
 }
 
 function readManifest(): PackageManifest {
@@ -468,6 +474,195 @@ describe('native ESM import guidance (Build and Test loop-back 1, A4)', () => {
       );
       expect(text, `${file} must say named ESM imports are unavailable`).toContain(
         "Named export 'SF_JWTConnect' not found"
+      );
+    }
+  });
+});
+
+/** npm lifecycle events npm runs on its own: install, pack, publish, and version. */
+const LIFECYCLE_EVENTS = [
+  'preinstall',
+  'install',
+  'postinstall',
+  'prepare',
+  'prepack',
+  'postpack',
+  'prepublish',
+  'prepublishOnly',
+  'publish',
+  'postpublish',
+  'preversion',
+  'version',
+  'postversion',
+];
+
+/** What the tarball ships, and what it must never ship (project.md § Mandated). */
+const SHIPPED_FILES = [
+  'dist/',
+  'README.md',
+  'CHANGELOG.md',
+  'License.txt',
+  'llms.txt',
+  'AGENTS.md',
+  'SECURITY.md',
+  'CONTRIBUTING.md',
+  'package.json',
+];
+const NEVER_SHIPPED = ['src/', 'e2e/', 'examples/', 'ROADMAP.md', '.env*', '*.pem', '*.key'];
+
+/**
+ * Every exclusion the tarball boundary relies on, each a whole line of
+ * `.npmignore`. `.npmignore` replaces `.gitignore` for packing, so a line
+ * merged into its neighbour silently ships the file (project.md § Corrections).
+ */
+const NPMIGNORE_EXCLUSIONS = [
+  'src',
+  'tsconfig.json',
+  'eslint.config.mjs',
+  'vitest.config.mts',
+  '.vitest/',
+  'docs/',
+  'examples/',
+  '.claude/',
+  'aidlc/',
+  'e2e/',
+  'vitest.e2e.config.mts',
+  '.env',
+  '.env.*',
+  '*.pem',
+  '*.key',
+  '.prettierrc',
+  'ROADMAP.md',
+  'coverage/',
+  '.git-blame-ignore-revs',
+];
+
+/**
+ * The scripts npm runs without being asked: the lifecycle events, plus the
+ * `pre<name>` / `post<name>` hooks of every other script.
+ */
+function lifecycleScripts(scripts: Record<string, string>): string[] {
+  return Object.keys(scripts).filter((name) => {
+    const hook = /^(?:pre|post)(.+)$/.exec(name);
+    return LIFECYCLE_EVENTS.includes(name) || (hook !== null && hook[1] in scripts);
+  });
+}
+
+/**
+ * A script's command with every `npm run <name>` / `npm test` it calls expanded,
+ * including those scripts' own pre/post hooks, so indirection cannot hide a
+ * source-rewriting step.
+ */
+function expandScript(
+  scripts: Record<string, string>,
+  name: string,
+  seen = new Set<string>()
+): string {
+  if (seen.has(name) || !(name in scripts)) {
+    return '';
+  }
+  seen.add(name);
+  const command = scripts[name];
+  const called = [...command.matchAll(/\bnpm\s+(?:run(?:-script)?\s+([\w:.-]+)|(test|t)\b)/g)].map(
+    (match) => match[1] ?? 'test'
+  );
+  const reached = called.flatMap((script) => [`pre${script}`, script, `post${script}`]);
+  return [command, ...reached.map((script) => expandScript(scripts, script, seen))].join('\n');
+}
+
+/** The backtick-quoted spans of a Markdown fragment. */
+function backticked(markdown: string): string[] {
+  return [...markdown.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+}
+
+describe('test foundation (US12.1, US11.3)', () => {
+  // US12.1 AC12.1.4, NFR1.3 — project.md § Forbidden: no lifecycle step rewrites source.
+  it('US12.1 AC12.1.4: no npm lifecycle script or git-hook manager runs Prettier or eslint --fix', () => {
+    const pkg = readManifest();
+    const scripts = pkg.scripts ?? {};
+
+    expect(lifecycleScripts(scripts).length).toBeGreaterThan(0);
+    for (const name of lifecycleScripts(scripts)) {
+      expect(expandScript(scripts, name), `lifecycle script "${name}"`).not.toMatch(
+        /prettier|--fix|--write/
+      );
+    }
+
+    // Formatting is explicit: one write command run by hand, one read-only check.
+    expect(existsSync(path.join(ROOT, '.prettierrc')), '.prettierrc must exist').toBe(true);
+    expect(scripts.format).toBe('prettier --write src');
+    expect(scripts['format:check']).toBe('prettier --check src');
+
+    // No git-hook manager that could run a formatter on commit.
+    for (const manager of ['husky', 'lint-staged', 'simple-git-hooks'] as const) {
+      expect(pkg[manager], `package.json must carry no ${manager} config`).toBeUndefined();
+      expect(pkg.devDependencies?.[manager], `${manager} must not be installed`).toBeUndefined();
+    }
+    const hookConfigs = readdirSync(ROOT).filter((name) =>
+      /^\.?(husky|lint-?staged|simple-git-hooks)/i.test(name)
+    );
+    expect(hookConfigs, 'no hook-manager directory or config file').toEqual([]);
+  });
+
+  // US12.1 AC12.1.5, NFR2.6, NFR8.1 — npm version writes `chore: release <version>`.
+  it('US12.1 AC12.1.5: .npmrc sets a Conventional Commits version message and carries nothing else', () => {
+    const npmrcPath = path.join(ROOT, '.npmrc');
+    expect(existsSync(npmrcPath), '.npmrc must exist').toBe(true);
+
+    const lines = readFileSync(npmrcPath, 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0);
+    expect(lines.join('\n'), '.npmrc must hold no credential or registry').not.toMatch(
+      /_auth|registry/i
+    );
+    expect(lines).toEqual(['message=chore: release %s']);
+  });
+
+  // US11.3 AC11.3.1 / AC11.3.3, NFR2.3–NFR2.5 — the tarball boundary and its documentation.
+  it('US11.3 AC11.3.1 / AC11.3.3: .npmignore excludes ROADMAP.md and CONTRIBUTING.md states the expected tarball', () => {
+    const npmignore = read('.npmignore')
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    for (const exclusion of NPMIGNORE_EXCLUSIONS) {
+      expect(npmignore, `.npmignore must list ${exclusion} on its own line`).toContain(exclusion);
+    }
+
+    const listing = /confirm the file list is([\s\S]*?)—([\s\S]*?\bfile)\./.exec(
+      read('CONTRIBUTING.md')
+    );
+    expect(listing, 'CONTRIBUTING.md must state the expected tarball file list').not.toBeNull();
+    expect(backticked(listing?.[1] ?? '').sort(), 'files the tarball ships').toEqual(
+      [...SHIPPED_FILES].sort()
+    );
+    expect(backticked(listing?.[2] ?? '').sort(), 'files the tarball never ships').toEqual(
+      [...NEVER_SHIPPED].sort()
+    );
+  });
+
+  // US12.1 AC12.1.2 / AC12.1.7, NFR3.2–NFR3.4 — C6: the coverage floor is a floor.
+  it('US12.1 AC12.1.2 / AC12.1.7: npm test enforces the C6 line floor on the C6 denominator', async () => {
+    const configPath = path.join(ROOT, 'vitest.config.mts');
+    const { default: config } = (await import(configPath)) as {
+      default: { test?: { coverage?: Record<string, unknown> } };
+    };
+    const coverage = config.test?.coverage ?? {};
+
+    expect(coverage.provider).toBe('v8');
+    expect(coverage.include).toEqual(['src/**/*.ts']);
+    expect(coverage.exclude).toEqual(['src/__tests__/**', 'src/interfaces/**']);
+    expect(coverage.thresholds, 'the only threshold is lines: 80').toEqual({ lines: 80 });
+    // Thresholds are inert under plain `vitest run`.
+    expect(readManifest().scripts?.test).toMatch(/\bvitest run\b.*--coverage\b/);
+
+    // No runtime module opts itself out of measurement.
+    const runtimeModules = readdirSync(path.join(ROOT, 'src'), {
+      recursive: true,
+      encoding: 'utf8',
+    }).filter((file) => file.endsWith('.ts') && !file.startsWith('__tests__'));
+    expect(runtimeModules.length).toBeGreaterThan(0);
+    for (const file of runtimeModules) {
+      expect(read(path.join('src', file)), `src/${file}`).not.toMatch(
+        /\b(?:v8|c8|istanbul)\s+ignore\b/
       );
     }
   });

@@ -19,3 +19,6 @@ vitest.e2e.config.mts
 *.pem
 *.key
 .prettierrc
+ROADMAP.md
+coverage/
+.git-blame-ignore-revs

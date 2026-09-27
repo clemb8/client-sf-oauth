@@ -5,6 +5,8 @@
  * is a real credential; every one is an obvious placeholder.
  */
 
+import { inspect } from 'node:util';
+
 /** Every character `encodeURI()` fails to escape. This string is the point of the encoding tests. */
 export const HOSTILE_VALUE = 'a&b=c+d?e#f/g';
 
@@ -31,26 +33,80 @@ export const VALID_JWT_PARAMETERS = {
   secretText: true,
 };
 
-/** A rejection shaped like a real axios failure, with credentials on `config`. */
-export function axiosRejectionWithCredentials() {
+/**
+ * What a test may vary on the shared rejection. Every field is optional and
+ * defaults to the value the 0.7.1 fixture always used, so a call without
+ * overrides returns exactly the same rejection as before.
+ */
+export interface AxiosRejectionOverrides {
+  /** HTTP status on `response.status`. */
+  status?: number;
+  /** Salesforce's `error` on `response.data`. */
+  error?: string;
+  /** Salesforce's `error_description` on `response.data`. */
+  errorDescription?: string;
+  /** The request body on `config.data`, where the credentials travel. */
+  data?: string;
+  /** The `Authorization` request header on `config.headers`. */
+  authorization?: string;
+}
+
+/**
+ * A rejection shaped like a real axios failure, with credentials on `config`.
+ * Every flow's redaction test builds its rejection here rather than copying it
+ * (team.md § Testing Posture). A test that needs no `response` at all removes
+ * it from the returned object; `config` and `request` keep the credentials.
+ */
+export function axiosRejectionWithCredentials(overrides: AxiosRejectionOverrides = {}) {
+  const {
+    status = 400,
+    error = 'invalid_grant',
+    errorDescription = 'authentication failure',
+    data = `grant_type=password&client_secret=${VALID_PASS_PARAMETERS.clientSecret}&password=${VALID_PASS_PARAMETERS.password}`,
+    authorization = 'Bearer test-bearer-token',
+  } = overrides;
+
   return {
     name: 'AxiosError',
-    message: 'Request failed with status code 400',
+    message: `Request failed with status code ${status}`,
     code: 'ERR_BAD_REQUEST',
     config: {
       url: `https://login.salesforce.invalid/services/oauth2/token?client_secret=${VALID_PASS_PARAMETERS.clientSecret}`,
-      data: `grant_type=password&client_secret=${VALID_PASS_PARAMETERS.clientSecret}&password=${VALID_PASS_PARAMETERS.password}`,
-      headers: { Authorization: 'Bearer test-bearer-token' },
+      data,
+      headers: { Authorization: authorization },
     },
     request: { path: '/services/oauth2/token' },
     response: {
-      status: 400,
+      status,
       data: {
-        error: 'invalid_grant',
-        error_description: 'authentication failure',
+        error,
+        error_description: errorDescription,
       },
     },
   };
+}
+
+/**
+ * Render a thrown value every way an observer could reach it: the message, the
+ * stack, `String()`, `inspect` with hidden properties and getters, and
+ * `JSON.stringify` both as-is and over every own property name (which also
+ * reaches non-enumerable fields). The single redaction helper every suite
+ * shares: a leak test asserts that no `CREDENTIAL_NEEDLES` value survives in
+ * the result.
+ */
+export function serializeEveryWay(value: unknown): string {
+  const error = value as Partial<Error> | null | undefined;
+  const ownNames =
+    typeof value === 'object' && value !== null ? Object.getOwnPropertyNames(value) : [];
+
+  return [
+    error?.message ?? '',
+    error?.stack ?? '',
+    String(value),
+    inspect(value, { depth: null, showHidden: true, getters: true }),
+    JSON.stringify(value) ?? '',
+    JSON.stringify(value, ownNames) ?? '',
+  ].join('\n');
 }
 
 /** Every credential-ish string that must never survive into a thrown error. */

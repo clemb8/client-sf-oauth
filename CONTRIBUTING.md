@@ -26,21 +26,35 @@ every install, pack, and publish.
 
 | Command | What it does |
 |---|---|
-| `npm test` | Unit suite (Vitest). Offline, no credentials. Must stay green |
+| `npm run check` | The whole pre-merge checklist in one read-only command: `format:check`, `lint`, `tsc --noEmit`, `typecheck:test`, `typecheck:e2e`, then `npm test`. Stops at the first failure |
+| `npm test` | Unit suite (Vitest) with v8 coverage. Offline, no credentials. Fails when line coverage of `src/` drops below the 80 % floor. Must stay green |
 | `npm run lint` | ESLint over `src/` (flat config, typescript-eslint). Also runs as `prebuild` |
 | `npx tsc --noEmit` | Type-check the library without emitting |
+| `npm run typecheck:test` | Type-check the unit suite (`src/__tests__/tsconfig.json`, no emit) |
 | `npm run typecheck:e2e` | Type-check the end-to-end suite (`e2e/tsconfig.json`) |
+| `npm run format` | Rewrite `src/` with Prettier (`.prettierrc`). Run by hand only |
+| `npm run format:check` | Check that `src/` is Prettier-formatted, without writing |
 | `npm run build` | Compile `src/` to `dist/` (runs lint first) |
 | `npm run test:e2e` | End-to-end suite against a real org — see below |
 
-Before opening a pull request, all of `npm test`, `npm run lint`,
-`npx tsc --noEmit`, and `npm run typecheck:e2e` should pass.
+Before opening a pull request, `npm run check` passes.
+
+Formatting and linting are explicit commands: no npm lifecycle script and no
+git hook runs Prettier or `eslint --fix`, and
+`src/__tests__/package-metadata.test.ts` fails if one does. The one-time
+Prettier reformat of `src/` is listed in `.git-blame-ignore-revs`; GitHub's
+blame view skips it automatically, and a local checkout does after
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 ## Tests
 
 - Unit tests live in `src/__tests__/` and are excluded from the build and the
   tarball. Every fix that touches credential handling should carry a test that
   fails against the previous behaviour.
+- A redaction test builds its rejection with `axiosRejectionWithCredentials()`
+  and renders the thrown value with `serializeEveryWay()`, both from
+  `src/__tests__/fixtures.ts`, then asserts that no `CREDENTIAL_NEEDLES` value
+  survives. Reuse them rather than copying them.
 - Documentation samples are tested too: `src/__tests__/docs-samples.test.ts`
   type-checks every fenced `ts` block in `README.md`, `llms.txt`, and
   `AGENTS.md` against `src/index.ts`, and
@@ -68,12 +82,13 @@ Before opening a pull request, all of `npm test`, `npm run lint`,
 1. Add the entry for the new version to `CHANGELOG.md` **before** bumping.
    The `version` npm script stages `CHANGELOG.md` into the release commit, and
    nothing regenerates the file.
-2. `npm version patch` (or `minor` / `major`). The `postversion` script prints
-   the push instructions.
+2. `npm version patch` (or `minor` / `major`). The project `.npmrc` makes the
+   commit subject `chore: release <version>`, and the `postversion` script
+   prints the push instructions.
 3. `npm pack --dry-run` and confirm the file list is `dist/`, `README.md`,
    `CHANGELOG.md`, `License.txt`, `llms.txt`, `AGENTS.md`, `SECURITY.md`,
    `CONTRIBUTING.md`, and `package.json` — nothing from `src/`, `e2e/`,
-   `examples/`, or any `.env*`, `*.pem`, `*.key` file.
+   `examples/`, `ROADMAP.md`, or any `.env*`, `*.pem`, `*.key` file.
 4. `git push && git push --tags`, then `npm publish`.
 
 Publishing is a deliberate, irreversible act: a published version cannot be
