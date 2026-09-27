@@ -284,8 +284,7 @@ main();
 
 ## API reference
 
-The entry point exports exactly seven names: three classes and four parameter
-interfaces.
+The entry point exports the names below.
 
 | Export | Kind | Used by |
 |---|---|---|

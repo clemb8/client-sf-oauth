@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = path.resolve(__dirname, '../..');
 
-/** The names `src/index.ts` exports — the whole public surface of 0.7.x. */
+/** The names `src/index.ts` exports. */
 const ENTRY_POINT_EXPORTS = [
   'SF_JWTConnect',
   'SF_PassConnect',
@@ -65,6 +65,66 @@ function readManifest(): PackageManifest {
 /** GitHub's heading-anchor rule: lower-case, drop punctuation, spaces to hyphens. */
 function anchorFor(heading: string): string {
   return heading.toLowerCase().replace(/[^\w\- ]/g, '').replace(/ /g, '-');
+}
+
+/** One `### vX.Y.Z` entry of `CHANGELOG.md`: its version and its text up to the next entry. */
+interface ReleaseEntry {
+  version: string;
+  major: number;
+  minor: number;
+  text: string;
+}
+
+/** A release heading, `### v0.7.1 (2026/09/11)`; the date and anything after it are ignored. */
+const RELEASE_HEADING = /^### v(\d+)\.(\d+)\.(\d+)\b/gm;
+
+/** The suite-size sentence a release entry may carry, in the form the 0.7.1 entry set. */
+const SUITE_SIZE_SENTENCE = /grows from \d+ to (\d+) tests/;
+
+/** Every release entry of `CHANGELOG.md`, in file order (newest first). */
+function releaseEntries(): ReleaseEntry[] {
+  const changelog = read('CHANGELOG.md');
+  const headings = [...changelog.matchAll(RELEASE_HEADING)];
+  return headings.map((heading, position) => ({
+    version: `${heading[1]}.${heading[2]}.${heading[3]}`,
+    major: Number(heading[1]),
+    minor: Number(heading[2]),
+    text: changelog.slice(heading.index, headings[position + 1]?.index ?? changelog.length),
+  }));
+}
+
+/**
+ * The topmost release entry of `CHANGELOG.md`. A guard that describes "the
+ * current release" reads this entry instead of pinning a version literal or a
+ * live repository count, so every future release is checked against its own
+ * entry (project.md § Forbidden; US12.1 AC12.1.1).
+ */
+function topReleaseEntry(): ReleaseEntry {
+  const [top] = releaseEntries();
+  if (top === undefined) {
+    throw new Error('CHANGELOG.md must carry at least one "### vX.Y.Z" release entry');
+  }
+  return top;
+}
+
+/** The release entry for one past version, for guards that pin that release's own text. */
+function releaseEntry(version: string): ReleaseEntry | undefined {
+  return releaseEntries().find((entry) => entry.version === version);
+}
+
+/** The numeric `[major, minor, patch]` of a version; a pre-release tag is ignored. */
+function versionParts(version: string): number[] {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (match === null) {
+    throw new Error(`"${version}" is not a major.minor.patch version`);
+  }
+  return match.slice(1).map(Number);
+}
+
+/** Compare two versions: negative when `left` is older, zero when equal, positive when newer. */
+function compareVersions(left: string, right: string): number {
+  const [a, b] = [versionParts(left), versionParts(right)];
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }
 
 /** Count `it(` cases the way the requirement specifies: `^\s*it(` per line. */
@@ -159,7 +219,8 @@ describe('README (FR3)', () => {
       expect(readme).toContain(field);
     }
     expect(readme).toContain('`client-sf-oauth:`');
-    expect(readme).toContain('not exported from the entry point');
+    // The FR3.6 "not exported from the entry point" assertion was removed by
+    // US12.1 (AC12.1.1); US2.3 asserts the inverse once the error classes ship.
   });
 
   it('FR3.7 / FR3.8: links to existing example directories and community files, and states the MIT license', () => {
@@ -205,7 +266,7 @@ describe('llms.txt (FR4)', () => {
 });
 
 describe('AGENTS.md (FR5)', () => {
-  it('FR5.1: covers the PKCE/state wiring, credential rules, deprecation, and the error-class limitation', () => {
+  it('FR5.1: covers the PKCE/state wiring, credential rules, and deprecation', () => {
     const agents = read('AGENTS.md');
 
     for (const marker of ['codeVerifier', 'state', 'https:', 'deprecated', 'response.data']) {
@@ -213,16 +274,21 @@ describe('AGENTS.md (FR5)', () => {
     }
     expect(agents).toMatch(/single-use/);
     expect(agents).toMatch(/[Nn]ever log the caught error object/);
-    expect(agents).toContain('not exported from the entry point');
+    // The "not exported from the entry point" assertion was removed by US12.1
+    // (AC12.1.1); US2.3 asserts the inverse once the error classes ship.
     expect(agents).toMatch(/requestAccessTokenWithCode\(code, codeVerifier\)/);
   });
 });
 
 describe('examples (FR6)', () => {
-  it('FR6.1–FR6.3: depend on 0.7.x, keep the PKCE/state handling, and each carries a README that points home', () => {
+  it('FR6.1–FR6.3: depend on the topmost release entry\'s minor line, keep the PKCE/state handling, and each carries a README that points home', () => {
+    // Examples move with the release that documents them (US12.1 AC12.1.1).
+    const { major, minor } = topReleaseEntry();
+    const releaseLine = new RegExp(`^\\^${major}\\.${minor}\\.\\d+$`);
+
     for (const example of ['examples/JWTandPass', 'examples/WebApp', 'examples/js/pass']) {
       const manifest = JSON.parse(read(`${example}/package.json`)) as { dependencies?: Record<string, string> };
-      expect(manifest.dependencies?.['client-sf-oauth'], `${example} dependency`).toMatch(/^\^0\.7\.\d+$/);
+      expect(manifest.dependencies?.['client-sf-oauth'], `${example} dependency must be ^${major}.${minor}.x`).toMatch(releaseLine);
 
       const readme = read(`${example}/README.md`);
       expect(readme, `${example}/README.md must link the root README`).toContain('../../README.md');
@@ -249,16 +315,25 @@ describe('stale text (FR7)', () => {
     expect(e2eReadme).toContain('SF_WEB_CODE_VERIFIER');
   });
 
-  it('FR7.2: the CHANGELOG states the unit-test count that is true at release', () => {
+  it('FR7.2: a release entry states the unit-test count that is true at its release', () => {
     const changelog = read('CHANGELOG.md');
-    const releaseEntry = changelog.slice(changelog.indexOf('### v0.7.1'), changelog.indexOf('### v0.7.0'));
-    const stated = releaseEntry.match(/grows from 19 to (\d+) tests/);
 
-    expect(stated, 'the v0.7.1 entry must state the new suite size').not.toBeNull();
-    expect(Number(stated?.[1])).toBe(countUnitTests());
+    // Historical facts, pinned as the text of the entries they belong to.
+    expect(releaseEntry('0.7.1')?.text, 'the v0.7.1 entry must keep its suite size').toContain('grows from 19 to 41 tests');
     // The historical 0.7.0 line was wrong (13); it had 19.
     expect(changelog).toContain('Vitest, 19 tests');
     expect(changelog).not.toContain('Vitest, 13 tests');
+
+    // The live count is compared only while the topmost entry is newer than
+    // package.json, the window between writing a release's entry and running
+    // `npm version` (project.md § Mandated). Once released, an entry's count
+    // is history and the suite keeps growing (US12.1 AC12.1.1).
+    const top = topReleaseEntry();
+    const unreleased = compareVersions(top.version, readManifest().version ?? '0.0.0') > 0;
+    const stated = unreleased ? SUITE_SIZE_SENTENCE.exec(top.text) : null;
+    if (stated !== null) {
+      expect(Number(stated[1]), `the v${top.version} entry must state the live suite size`).toBe(countUnitTests());
+    }
   });
 });
 
@@ -267,7 +342,11 @@ describe('community files (FR8)', () => {
     const security = read('SECURITY.md');
 
     expect(security).toMatch(/^## Reporting/m);
-    expect(security).toContain('0.7.x');
+    // The supported row names the topmost release entry's minor line (US12.1 AC12.1.1).
+    const { major, minor } = topReleaseEntry();
+    expect(security, `SECURITY.md must list ${major}.${minor}.x as supported`).toMatch(
+      new RegExp(`^\\| ${major}\\.${minor}\\.x \\| Yes\\b`, 'm'),
+    );
     expect(security).toContain('security/advisories/new');
     expect(security).toMatch(/https:/);
     expect(security).toMatch(/[Rr]edacted/);

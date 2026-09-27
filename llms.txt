@@ -17,7 +17,7 @@
 
 ## Exports
 
-The entry point exports exactly seven names. Signatures as emitted in `dist/index.d.ts` for 0.7.x:
+The entry point exports the names below. Signatures as emitted in `dist/index.d.ts` for 0.7.x:
 
 ```text
 class SF_JWTConnect
