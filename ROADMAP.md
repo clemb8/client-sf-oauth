@@ -154,7 +154,9 @@ and two error cases minimum) + e2e test behind the existing `SF_*` env gate
 - **One flow, one file**, ≤ 200 lines; shared transport in `src/transport.ts`
   once a third flow needs it (extract, do not copy).
 - **Tests**: unit (mocked axios) + e2e (real org, env-gated) for each flow;
-  coverage floor 80 % stays.
+  `npm test` enforces an 80 % line-coverage floor on `src/`, armed by the
+  test-foundation change (baseline 89.34 % of lines on the unchanged 0.7.1
+  source) and never lowered.
 - **Docs**: README "Which flow?" table updated in the same change; ECA
   wording first, Connected App second.
 
