@@ -107,6 +107,7 @@ const parameters: JWTParameters = {
   secret: process.env.SF_PRIVATE_KEY_PATH!,     // path to the PEM private key
   // secretText: true,                          // ...or pass the key text itself in `secret`
   // environment: 'dev',                        // sandbox: token endpoint becomes test.salesforce.com
+  // loginUrl: 'https://acme.my.salesforce.com', // My Domain or Experience Cloud site URL; overrides `environment`
 };
 
 async function main(): Promise<void> {
@@ -132,6 +133,16 @@ main();
 Sandbox orgs: set `environment: 'dev'` and the audience and token endpoint
 switch to `https://test.salesforce.com`. Any other value (or none) targets
 `https://login.salesforce.com`.
+
+My Domain or Experience Cloud: set `loginUrl` to your org's login URL
+(`https://acme.my.salesforce.com`, or a site URL with its path such as
+`https://acme.my.site.com/portal`). It becomes the assertion's audience
+(trailing slashes removed) and the base of the token endpoint, and it takes
+precedence over `environment`. It must be a lowercase `https://` URL whose
+host is a lower-case DNS name (no IP address, no `localhost`), with no port,
+user information, query, fragment, percent-encoding, `.`/`..` path segment,
+whitespace or backslash. The signed assertion is sent to this URL, so take it from trusted
+configuration, never from end-user input.
 
 ## Quick start: Web server flow with PKCE
 
@@ -312,7 +323,8 @@ Constructor: `new SF_JWTConnect(parameters: JWTParameters)`
 | `secret` | `string` | yes | Path to the PEM private key — or the key text itself when `secretText` is `true` | — |
 | `secretText` | `boolean` | no | Treat `secret` as key material rather than a file path | `false` (read the file) |
 | `expiration` | `number` | no | The `exp` claim, in epoch **seconds** | now + 3600 s |
-| `environment` | `string` | no | `'dev'` targets `https://test.salesforce.com`; anything else targets `https://login.salesforce.com` | production login host |
+| `environment` | `string` | no | `'dev'` targets `https://test.salesforce.com`; anything else targets `https://login.salesforce.com`. Ignored when `loginUrl` is set | production login host |
+| `loginUrl` | `string` | no | My Domain or Experience Cloud site login URL (a path is allowed); the `aud` claim and token endpoint base, trailing slashes removed. Trusted configuration only | — (use `environment`) |
 
 | Method | Returns | What it does |
 |---|---|---|

@@ -17,6 +17,15 @@ export const REQUIRED = {
     'SF_JWT_USERNAME',
     'SF_JWT_KEY_PATH',
   ],
+  // FR6.4 — the loginUrl case runs only when its own group is complete, so the
+  // JWT suite above never skips because SF_JWT_LOGIN_URL is unset (BR2.1).
+  // SF_JWT_LOGIN_URL is a URL, not a credential: it is not in credentialValues().
+  jwtLoginUrl: [
+    'SF_JWT_CLIENT_ID',
+    'SF_JWT_USERNAME',
+    'SF_JWT_KEY_PATH',
+    'SF_JWT_LOGIN_URL',
+  ],
   password: [
     'SF_PASS_CLIENT_ID',
     'SF_PASS_CLIENT_SECRET',

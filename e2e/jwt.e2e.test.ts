@@ -122,3 +122,51 @@ describe.skipIf(!run)(`JWT Bearer flow [${run ? 'live' : skipReason('jwt')}]`, (
     }
   });
 });
+
+// FR6.4, BR2.1, US6.1 AC6.1.4 — a token minted against the org's own login URL
+// (My Domain or Experience Cloud site). Separate from the block above so that
+// block keeps its REQUIRED.jwt group and never skips for SF_JWT_LOGIN_URL.
+const runLoginUrl = hasEnv('jwtLoginUrl');
+
+describe.skipIf(!runLoginUrl)(
+  `JWT Bearer flow with loginUrl [${runLoginUrl ? 'live' : skipReason('jwtLoginUrl')}]`,
+  () => {
+    const minted: Array<{ instanceUrl: string; token: string }> = [];
+    const passphrase = optionalEnv('SF_JWT_PASSPHRASE');
+
+    afterAll(async () => {
+      // Never leave a live token behind that a test created.
+      await Promise.all(minted.map(({ instanceUrl, token }) => revokeToken(instanceUrl, token)));
+    });
+
+    function connect() {
+      return new SF_JWTConnect({
+        clientId: env('SF_JWT_CLIENT_ID'),
+        username: env('SF_JWT_USERNAME'),
+        secret: env('SF_JWT_KEY_PATH'),
+        loginUrl: env('SF_JWT_LOGIN_URL'),
+      });
+    }
+
+    it('obtains an access token from the configured login URL that Salesforce accepts', async () => {
+      const response = await connect().createJWTAndGetAccessToken(passphrase);
+
+      expect(response.status).toBe(200);
+      const { access_token, instance_url } = expectTokenResponse(response.data);
+      minted.push({ instanceUrl: instance_url, token: access_token });
+
+      const userInfo = await fetchUserInfo(instance_url, access_token);
+      expect(userInfo.user_id, 'userinfo must identify a user').toBeTruthy();
+      expect(userInfo.organization_id, 'userinfo must identify an org').toBeTruthy();
+    });
+
+    it('signs an assertion whose audience is the configured login URL', () => {
+      const jwt = connect().createJWT(passphrase);
+      const [, payload] = jwt.split('.');
+      const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+
+      // BR1.4 — the audience is the configured value without trailing slashes.
+      expect(claims.aud).toBe(env('SF_JWT_LOGIN_URL').replace(/\/+$/, ''));
+    });
+  },
+);

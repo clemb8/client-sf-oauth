@@ -98,3 +98,75 @@ export function optionalString(value: unknown, field: string): string {
   }
   return value;
 }
+
+/** Printable ASCII except space: rejects whitespace, control and non-ASCII characters. */
+const PRINTABLE_ASCII = /^[\x21-\x7E]+$/;
+
+/**
+ * A lower-case DNS name with at least two labels whose last label starts with a
+ * letter. Each label is letters, digits and inner hyphens. This leaves out user
+ * info, ports, IPv6 literals, IPv4 in dotted, decimal or hex form, single-label
+ * hosts such as `localhost`, and any case the URL parser would fold.
+ */
+const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
+
+/** A `.` or `..` path segment, which the URL parser would resolve away. */
+const DOT_SEGMENT = /\/\.{1,2}(?=\/|$)/;
+
+const HTTPS_PREFIX = 'https://';
+
+/**
+ * Assert that `value` is a Salesforce login URL usable as a JWT audience.
+ *
+ * The value becomes both the `aud` claim and the base of the endpoint that
+ * receives the signed assertion, verbatim apart from trailing slashes. The URL
+ * parser normalises away a default port, a bare `?` or `#`, an embedded tab, a
+ * backslash and the scheme's case, so every check after the first is made on
+ * the raw string: what is validated is exactly what is sent.
+ *
+ * @param value     the caller-supplied login URL
+ * @param field     the parameter name, used verbatim in the error message
+ * @returns         the validated value, unchanged
+ * @throws InvalidParameterError when the value is not a plain `https://` URL
+ */
+export function requireLoginUrl(value: unknown, field: string): string {
+  const candidate = requireHttpsUrl(value, field);
+
+  if (!candidate.startsWith(HTTPS_PREFIX)) {
+    throw new InvalidParameterError(field, 'must start with a lowercase "https://"');
+  }
+  if (!PRINTABLE_ASCII.test(candidate) || candidate.includes('\\')) {
+    throw new InvalidParameterError(
+      field,
+      'must not contain whitespace, control, non-ASCII or backslash characters'
+    );
+  }
+  if (candidate.includes('?') || candidate.includes('#')) {
+    throw new InvalidParameterError(field, 'must not contain a query or fragment');
+  }
+
+  const parsed = new URL(candidate);
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new InvalidParameterError(field, 'must not include user information');
+  }
+
+  const rest = candidate.slice(HTTPS_PREFIX.length);
+  const slash = rest.indexOf('/');
+  const authority = slash === -1 ? rest : rest.slice(0, slash);
+  if (!HOST_NAME.test(authority)) {
+    throw new InvalidParameterError(
+      field,
+      'must name a lower-case DNS host, with no port, user information or IP address'
+    );
+  }
+
+  const path = slash === -1 ? '' : rest.slice(slash);
+  if (path.includes('%') || DOT_SEGMENT.test(path)) {
+    throw new InvalidParameterError(
+      field,
+      'must not contain percent-encoding or "." / ".." path segments'
+    );
+  }
+
+  return candidate;
+}
