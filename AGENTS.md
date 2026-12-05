@@ -35,6 +35,7 @@ const parameters: JWTParameters = {
   secret: process.env.SF_PRIVATE_KEY_PATH!,   // path to the PEM private key
   // secretText: true,                        // set this if `secret` holds the key text, not a path
   // environment: 'dev',                      // sandbox orgs: test.salesforce.com
+  // loginUrl: 'https://acme.my.salesforce.com', // My Domain / Experience Cloud login URL; overrides environment
 };
 
 export async function getSalesforceToken(): Promise<{ accessToken: string; instanceUrl: string }> {
@@ -46,8 +47,14 @@ export async function getSalesforceToken(): Promise<{ accessToken: string; insta
 
 - `createJWTAndGetAccessToken(passphrase?)` signs the RS256 assertion and
   exchanges it in one call. Pass a passphrase only for an encrypted key.
-- There is no `host` parameter: the audience is `https://login.salesforce.com`,
-  or `https://test.salesforce.com` when `environment` is `'dev'`.
+- The audience (and token endpoint base) is `loginUrl` when set: the org's My
+  Domain login URL or an Experience Cloud site URL with its path, trailing
+  slashes removed, taking precedence over `environment`. Without it, the
+  audience is `https://login.salesforce.com`, or `https://test.salesforce.com`
+  when `environment` is `'dev'`. `loginUrl` must be a lowercase `https://` URL
+  with a lower-case DNS host (no IP address, no `localhost`) and no port, user
+  info, query, fragment, percent-encoding or `.`/`..` path segment; read it from
+  trusted configuration, never from end-user input.
 - The token is short-lived and the library does not refresh it. Call again when
   Salesforce answers 401.
 

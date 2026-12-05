@@ -79,6 +79,11 @@ Settings* checked and the scopes `api`, `refresh_token` and `openid`.
 4. Manage → Manage Profiles (or Permission Sets) → add your user's profile.
 5. `SF_JWT_KEY_PATH=~/sf-keys/server.key` (expand the `~` — use an absolute
    path).
+6. Optional: `SF_JWT_LOGIN_URL=https://<your-domain>.my.salesforce.com` (your
+   org's My Domain login URL, or an Experience Cloud site URL with its path)
+   runs the `loginUrl` block, which mints against that URL and checks the
+   assertion's `aud`. Use a Developer Edition org or sandbox only; the block
+   self-skips when the variable is absent.
 
 Connected App changes take a few minutes to propagate. A first run failing
 with `invalid_client_id` usually just means "wait and retry".

@@ -4,6 +4,29 @@
      `npm version`; its `version` hook stages this file into the release
      commit. Nothing regenerates this file, so nothing overwrites it. -->
 
+### Unreleased
+
+#### Added
+
+- `JWTParameters.loginUrl` (optional): the JWT bearer flow can mint its
+  assertion for an org's My Domain login URL or an Experience Cloud site URL
+  (a path such as `/portal` is kept). The value, with trailing slashes
+  removed, becomes the `aud` claim and the base of the token endpoint, and it
+  takes precedence over `environment`. Without `loginUrl` the assertion and
+  the request are unchanged from 0.7.1.
+
+#### Security
+
+- New input validation: `loginUrl` is checked in the constructor, before the
+  key file is read, and must be a lowercase `https://` URL whose host is a
+  lower-case DNS name with at least two labels — no IP address (IPv4 in any
+  form, IPv6), no single-label host such as `localhost`, no port (`:443`
+  included), user information, query, fragment, percent-encoding, `.` or `..`
+  path segment, whitespace, control, non-ASCII or backslash character. A rejected
+  value throws `InvalidParameterError` naming `loginUrl`, never echoing the
+  value. `loginUrl` receives the signed assertion, so it must come from
+  trusted configuration (see `SECURITY.md`).
+
 ### v0.7.1 (2026/09/11)
 
 Metadata and documentation release. **No runtime code changed**: `src/` and

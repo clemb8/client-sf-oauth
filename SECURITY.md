@@ -43,6 +43,16 @@ by the unit suite (`npm test`, no network, no credentials):
   parameter and never echo its value.
 - **HTTPS only.** An `http:` host is rejected, so a credential is never sent
   in cleartext.
+- **`loginUrl` is trusted configuration.** The JWT flow sends its signed
+  assertion to `loginUrl` when one is set, and the assertion can be redeemed
+  by whoever receives it until it expires. The library checks the form (a
+  lowercase `https://` URL with a lower-case DNS host name, no IP address or
+  `localhost`, and no port, user information, query, fragment,
+  percent-encoding, `.`/`..` path segment, whitespace or backslash) but not the domain,
+  so the value must come from the application's own configuration, never
+  from end-user input. A report that an attacker-chosen `loginUrl` receives
+  the assertion is out of scope; a value of the accepted form being sent
+  somewhere else, or a rejected form slipping through, is in scope.
 - **Body-only credential transport.** Client secrets, passwords, assertions,
   authorization codes, and PKCE verifiers travel in a form-encoded request
   body, never in a query string, and every query-string value is

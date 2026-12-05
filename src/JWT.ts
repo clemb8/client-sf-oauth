@@ -2,7 +2,7 @@ import { JWTParameters } from './interfaces/JWTParameters';
 import { sign } from 'jsonwebtoken';
 import axios, { AxiosResponse } from 'axios';
 import fs from 'fs';
-import { InvalidParameterError, requireNonEmptyString } from './validation';
+import { InvalidParameterError, requireLoginUrl, requireNonEmptyString } from './validation';
 import { redactTransportError } from './errors';
 import { joinUrl } from './url';
 
@@ -25,18 +25,33 @@ export default class JWT {
     this.iss = requireNonEmptyString(parameters.clientId, 'clientId');
     this.sub = requireNonEmptyString(parameters.username, 'username');
     const secret = requireNonEmptyString(parameters.secret, 'secret');
+    const loginUrl =
+      parameters.loginUrl !== undefined
+        ? requireLoginUrl(parameters.loginUrl, 'loginUrl')
+        : undefined;
 
     this.key = parameters.secretText ? secret : JWT.readKeyFile(secret);
 
     this.exp = parameters.expiration
       ? parameters.expiration
       : Math.floor(Date.now() / 1000) + 60 * 60;
-    // The audience is chosen from a fixed pair of Salesforce origins; it is
-    // never caller-supplied, so there is no host to validate here.
-    this.aud =
-      parameters.environment === 'dev'
-        ? 'https://test.salesforce.com'
-        : 'https://login.salesforce.com';
+    this.aud = JWT.audienceFor(loginUrl, parameters.environment);
+  }
+
+  /**
+   * Choose the audience, which is also the base of the token endpoint.
+   *
+   * A caller-supplied `loginUrl` (My Domain or Experience Cloud site) wins over
+   * `environment`. It has passed `requireLoginUrl` and is used verbatim apart
+   * from trailing slashes, so the validated value is exactly the one that
+   * receives the assertion. Without it, the audience is one of the two fixed
+   * Salesforce origins, as in 0.7.1.
+   */
+  private static audienceFor(loginUrl: string | undefined, environment?: string): string {
+    if (loginUrl !== undefined) {
+      return loginUrl.replace(/\/+$/, '');
+    }
+    return environment === 'dev' ? 'https://test.salesforce.com' : 'https://login.salesforce.com';
   }
 
   /**
