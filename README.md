@@ -58,7 +58,7 @@ npm install client-sf-oauth
   const { SF_JWTConnect, SF_WebAppConnect, SF_PassConnect } = pkg;
   ```
 
-  **Named ESM imports are not available in 0.8.0.** In native ESM,
+  **Named ESM imports are not available in 0.8.x.** In native ESM,
   `import { SF_JWTConnect } from 'client-sf-oauth'` fails with
   `SyntaxError: Named export 'SF_JWTConnect' not found`.
   The package ships CommonJS only, with no `exports` map or ESM build, and the
@@ -379,7 +379,7 @@ Constructor: `new SF_PassConnect(parameters: PassParameters)`
 ### Token response
 
 Every token method resolves to the `AxiosResponse` of the token endpoint. The
-Salesforce token JSON is `response.data`, which is typed `any` in 0.8.0 (the
+Salesforce token JSON is `response.data`, which is typed `any` in 0.8.x (the
 library declares no token type yet). The fields Salesforce returns:
 
 | Field in `response.data` | Meaning |
@@ -417,7 +417,7 @@ a `field` property naming the offending parameter; the message never echoes
 the value. A malformed PKCE verifier and a non-object `parameters` argument
 throw a `TypeError`.
 
-In 0.8.0 the error classes (`OAuthRequestError`, `InvalidParameterError`) are
+In 0.8.x the error classes (`OAuthRequestError`, `InvalidParameterError`) are
 **not exported from the entry point**, so match on properties rather than
 `instanceof`:
 

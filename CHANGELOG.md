@@ -4,6 +4,22 @@
      `npm version`; its `version` hook stages this file into the release
      commit. Nothing regenerates this file, so nothing overwrites it. -->
 
+### v0.8.1 (2026/12/05)
+
+Documentation release. **No runtime code changed**: `src/` and the compiled
+`dist/` are identical to 0.8.0. The 0.8.0 package was published before its
+release notes were finalised, so its `CHANGELOG.md` showed the entry below
+as "Unreleased", its `SECURITY.md` still named 0.7.x as the supported line,
+and its README described limitations as "in 0.7.x".
+
+#### Changed
+
+- `CHANGELOG.md`: the 0.8.0 entry carries its version heading and summary.
+- `SECURITY.md`: 0.8.x is the supported line; versions before 0.8.0 are not
+  supported (upgrading is non-breaking).
+- `README.md`: the notes on named ESM imports, the `any`-typed token data and
+  the unexported error classes say "in 0.8.x", where they still hold.
+
 ### v0.8.0 (2026/12/05)
 
 Adds `loginUrl` to the JWT bearer flow, so a token can be minted through an
