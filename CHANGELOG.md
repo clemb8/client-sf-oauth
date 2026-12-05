@@ -4,7 +4,14 @@
      `npm version`; its `version` hook stages this file into the release
      commit. Nothing regenerates this file, so nothing overwrites it. -->
 
-### Unreleased
+### v0.8.0 (2026/12/05)
+
+Adds `loginUrl` to the JWT bearer flow, so a token can be minted through an
+org's My Domain or an Experience Cloud site, and makes trailing-slash
+handling of every base URL linear-time. Without `loginUrl`, every request is
+unchanged from 0.7.1. The unit suite grows from 41 to 63 tests (105 cases
+with parameterised tables expanded), and line coverage of `src/` is now
+gated at 80 % (95.5 % at release).
 
 #### Added
 
