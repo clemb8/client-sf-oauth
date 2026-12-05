@@ -9,8 +9,8 @@ security issue, not only what a dependency scanner reports.
 
 | Version | Supported |
 |---|---|
-| 0.7.x | Yes — security fixes are released as patch versions |
-| < 0.7.0 | No — upgrade. 0.7.0 fixed several credential-exposure defects; see `CHANGELOG.md` |
+| 0.8.x | Yes — security fixes are released as patch versions |
+| < 0.8.0 | No — upgrade; 0.8.0 has no breaking changes and includes the trailing-slash fix (see `CHANGELOG.md`). 0.7.0 fixed several credential-exposure defects in earlier versions. |
 
 ## Reporting a vulnerability
 

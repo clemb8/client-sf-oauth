@@ -9,6 +9,6 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "client-sf-oauth": "^0.7.0"
+    "client-sf-oauth": "^0.8.0"
   }
 }
