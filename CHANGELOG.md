@@ -26,6 +26,11 @@
   value throws `InvalidParameterError` naming `loginUrl`, never echoing the
   value. `loginUrl` receives the signed assertion, so it must come from
   trusted configuration (see `SECURITY.md`).
+- Trailing slashes on `host` and `loginUrl` are now removed by a linear scan
+  instead of the regular expression `/\/+$/`, which took quadratic time on a
+  long run of slashes that is not at the end of the value (CodeQL
+  `js/polynomial-redos`). This affects every flow, since all of them build
+  their endpoint from a caller-supplied base URL.
 
 ### v0.7.1 (2026/09/11)
 

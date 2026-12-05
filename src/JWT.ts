@@ -4,7 +4,7 @@ import axios, { AxiosResponse } from 'axios';
 import fs from 'fs';
 import { InvalidParameterError, requireLoginUrl, requireNonEmptyString } from './validation';
 import { redactTransportError } from './errors';
-import { joinUrl } from './url';
+import { joinUrl, trimTrailingSlashes } from './url';
 
 export default class JWT {
   private iss: string;
@@ -49,7 +49,7 @@ export default class JWT {
    */
   private static audienceFor(loginUrl: string | undefined, environment?: string): string {
     if (loginUrl !== undefined) {
-      return loginUrl.replace(/\/+$/, '');
+      return trimTrailingSlashes(loginUrl);
     }
     return environment === 'dev' ? 'https://test.salesforce.com' : 'https://login.salesforce.com';
   }
