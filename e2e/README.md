@@ -136,12 +136,18 @@ plain HTTP for localhost.
   org-configuration outcome, not a library failure, and it is accepted only
   when no secret is set.
 - **Set.** The same cases send the secret in the body (`clientAuth: 'post'`,
-  the default), and one more case, the **Basic probe**, sends a deliberately
-  invalid code with `clientAuth: 'basic'`. It expects `invalid_grant` (the
-  client authenticated, only the code was rejected) and fails on
-  `invalid_client`. Without a secret it skips and says so by naming
+  the default), and one more case, the **client-authentication probe**, calls
+  `/services/oauth2/introspect` with a dummy token through the library's own
+  transport, once with `clientAuth: 'basic'` and once with `'post'`. Salesforce
+  checks the client first: an accepted client gets `unsupported_token_type`
+  (only the token is rejected), a rejected one gets `invalid_client`. A control
+  call with a wrong secret must get `invalid_client`, so the probe cannot pass
+  vacuously. Without a secret it skips and says so by naming
   `SF_WEB_CLIENT_SECRET`. The probe cannot exercise special characters in the
   secret; the unit tests pin the exact header bytes for those.
+- **Why not an invalid authorization code.** Salesforce answers every code it
+  cannot redeem with `unknown_error` ("retry your request") before it checks
+  the client, so a wrong secret gets the same answer as a right one there.
 
 ## Why the Web Server flow is not fully automated
 

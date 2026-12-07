@@ -25,6 +25,7 @@ import { describe, expect, it } from 'vitest';
 import axios from 'axios';
 import { SF_WebAppConnect } from '../src/index';
 import { createPkcePair } from '../src/pkce';
+import { postForm } from '../src/transport';
 import { env, hasEnv, optionalEnv, skipReason } from './helpers/env';
 import { expectNoCredentialLeak, expectRedactedOAuthError, expectTokenResponse } from './helpers/assertions';
 import { fetchUserInfo, revokeToken } from './helpers/salesforce';
@@ -40,10 +41,49 @@ const webSecret = optionalEnv('SF_WEB_CLIENT_SECRET');
 const INVALID_CODE_ERRORS = ['invalid_grant', 'unknown_error', 'invalid_request'] as const;
 
 /**
- * BR6.3, NFR1.2 — the only answer that proves a 'basic' client authenticated:
- * the client was accepted and only the code was rejected.
+ * BR6.3, NFR1.2 — answers from the introspection endpoint that prove the client
+ * authenticated: Salesforce checks client credentials first, then rejects the
+ * dummy token. A failed client authentication is `invalid_client` instead.
  */
-const BASIC_PROBE_ACCEPTED = ['invalid_grant'] as const;
+const CLIENT_ACCEPTED_ERRORS = ['unsupported_token_type', 'invalid_token'] as const;
+
+/**
+ * Probe client authentication on `/services/oauth2/introspect` through the
+ * library's own Transport, so the header and body are exactly what the flows send.
+ *
+ * Why not an invalid authorization code: Salesforce answers every code it cannot
+ * redeem with `unknown_error` ("retry your request") BEFORE checking the client.
+ * Verified live: a wrong secret gets that same answer, in both modes, so an
+ * invalid-code request cannot tell an accepted client from a rejected one.
+ */
+async function probeClientAuth(
+  clientAuth: 'post' | 'basic',
+  clientSecret: string
+): Promise<{ accepted: boolean; error?: string }> {
+  try {
+    const response = await postForm({
+      host: env('SF_WEB_HOST'),
+      path: 'services/oauth2/introspect',
+      operation: 'client authentication probe',
+      body: { token: 'not-a-real-token', token_type_hint: 'access_token' },
+      credential: { clientId: env('SF_WEB_CLIENT_ID'), clientSecret, clientAuth },
+    });
+    expect((response.data as { active?: unknown }).active, 'a dummy token is never active').toBe(
+      false
+    );
+    return { accepted: true };
+  } catch (error) {
+    const redacted = expectRedactedOAuthError(error);
+    expectNoCredentialLeak(error);
+    if (redacted.error === 'invalid_client') {
+      return { accepted: false, error: redacted.error };
+    }
+    expect(CLIENT_ACCEPTED_ERRORS, `${clientAuth}: unexpected introspection answer`).toContain(
+      redacted.error
+    );
+    return { accepted: true, error: redacted.error };
+  }
+}
 
 /** BR6.4 — the manual round trip's mode, from SF_WEB_CLIENT_AUTH ('post' by default). */
 function manualClientAuth(): 'post' | 'basic' {
@@ -193,29 +233,26 @@ describe.skipIf(!run)(`Web Server flow [${run ? 'live' : skipReason('webapp')}]`
   // BR6.3, NFR1.2 — Salesforce accepts the secret in an Authorization: Basic header.
   // Special-character encoding is proven by the unit tests only (exact header bytes).
   it.skipIf(webSecret === undefined)(
-    "authenticates with clientAuth 'basic': an invalid code is rejected as invalid_grant [needs SF_WEB_CLIENT_SECRET]",
+    "authenticates the client with clientAuth 'basic' and 'post' (introspection probe) [needs SF_WEB_CLIENT_SECRET]",
     async () => {
-      try {
-        await connect({ clientAuth: 'basic' }).requestAccessTokenWithCode(
-          'deliberately-invalid-code',
-          createPkcePair().codeVerifier,
-        );
-        expect.unreachable('an invalid code must not yield a token');
-      } catch (error) {
-        const redacted = expectRedactedOAuthError(error);
-        if (redacted.error === 'invalid_client') {
+      for (const clientAuth of ['basic', 'post'] as const) {
+        const outcome = await probeClientAuth(clientAuth, webSecret as string);
+        if (!outcome.accepted) {
           throw new Error(
-            "E2E: Salesforce rejected the client in clientAuth 'basic' mode (invalid_client). " +
+            `E2E: Salesforce rejected the client in clientAuth '${clientAuth}' mode (invalid_client). ` +
               'Check that SF_WEB_CLIENT_SECRET is the consumer secret of the External Client App ' +
-              '(or Connected App) named by SF_WEB_CLIENT_ID.',
+              '(or Connected App) named by SF_WEB_CLIENT_ID.'
           );
         }
-        expect(BASIC_PROBE_ACCEPTED, 'the client must authenticate; only the code is rejected').toContain(
-          redacted.error,
-        );
-        expectNoCredentialLeak(error);
       }
-    },
+
+      // Control: without it a probe that accepts everything would prove nothing.
+      const control = await probeClientAuth('basic', 'definitely-not-the-secret');
+      expect(control, 'a wrong secret must be refused as invalid_client').toEqual({
+        accepted: false,
+        error: 'invalid_client',
+      });
+    }
   );
 
   it('refuses a non-https host before any network call is made', () => {
