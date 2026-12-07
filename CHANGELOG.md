@@ -4,16 +4,16 @@
      `npm version`; its `version` hook stages this file into the release
      commit. Nothing regenerates this file, so nothing overwrites it. -->
 
-### Unreleased
-
-<!-- Version chosen at the pre-publish step (0.8.2 or 0.9.0); rename this
-     heading to `### vX.Y.Z (YYYY/MM/DD)` before running `npm version`. -->
+### v0.8.2 (2026/12/07)
 
 Adds `clientAuth` and an optional client secret to the web-server flow, and
 routes every request of every flow through one internal transport module.
 A caller that passes no new option sends the same URL, body (keys, order and
 values) and headers as 0.8.1; the one wire-visible difference for every flow
 is that a token request no longer follows an HTTP redirect (see Security).
+The unit suite grows from 63 to 102 tests (148 cases with parameterised tables
+expanded), and line coverage of `src/` stays gated at 80 % (96.75 % at
+release).
 
 #### Added
 
