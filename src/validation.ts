@@ -10,6 +10,8 @@
  * channel like any other.
  */
 
+import { ClientAuth } from './interfaces/ClientAuth';
+
 const PREFIX = 'client-sf-oauth';
 
 /**
@@ -97,6 +99,62 @@ export function optionalString(value: unknown, field: string): string {
     throw new InvalidParameterError(field, 'must be a string when supplied');
   }
   return value;
+}
+
+/**
+ * Assert that `value` is either absent or a present, non-empty string.
+ *
+ * `undefined` is the only "not supplied" signal: it is how a public client says
+ * it has no client secret. Anything else, including `null`, `''` and a blank
+ * string, goes through `requireNonEmptyString`, so a misconfigured secret still
+ * fails at construction instead of silently selecting the public-client mode.
+ *
+ * @throws InvalidParameterError when supplied but not a non-empty string
+ */
+export function optionalNonEmptyString(value: unknown, field: string): string | undefined {
+  return value === undefined ? undefined : requireNonEmptyString(value, field);
+}
+
+function isClientAuth(value: unknown): value is ClientAuth {
+  return value === 'post' || value === 'basic';
+}
+
+/**
+ * Resolve a caller-supplied `clientAuth` against the closed set `'post' | 'basic'`.
+ *
+ * Absence resolves to `'post'`, the behaviour of every earlier release. Any
+ * other value is rejected rather than mapped to a default, so a typo can never
+ * silently choose where the client secret travels. The message names the
+ * allowed values, never the received one.
+ *
+ * @throws InvalidParameterError when supplied but not `'post'` or `'basic'`
+ */
+export function resolveClientAuth(value: unknown, field: string): ClientAuth {
+  if (value === undefined) {
+    return 'post';
+  }
+  if (!isClientAuth(value)) {
+    throw new InvalidParameterError(field, 'must be "post" or "basic" when supplied');
+  }
+  return value;
+}
+
+/**
+ * Assert that `'basic'` client authentication has a secret to put in its header.
+ *
+ * Without one the request would silently go out as a public client, which is
+ * not what a caller who asked for `'basic'` configured.
+ *
+ * @throws InvalidParameterError naming `field` when `clientAuth` is `'basic'` and no secret is set
+ */
+export function requireSecretForBasic(
+  clientAuth: ClientAuth,
+  clientSecret: string | undefined,
+  field: string
+): void {
+  if (clientAuth === 'basic' && clientSecret === undefined) {
+    throw new InvalidParameterError(field, 'is required when clientAuth is "basic"');
+  }
 }
 
 /** Printable ASCII except space: rejects whitespace, control and non-ASCII characters. */

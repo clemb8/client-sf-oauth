@@ -53,10 +53,16 @@ by the unit suite (`npm test`, no network, no credentials):
   from end-user input. A report that an attacker-chosen `loginUrl` receives
   the assertion is out of scope; a value of the accepted form being sent
   somewhere else, or a rejected form slipping through, is in scope.
-- **Body-only credential transport.** Client secrets, passwords, assertions,
+- **Credentials in one place, never a URL.** Passwords, assertions,
   authorization codes, and PKCE verifiers travel in a form-encoded request
-  body, never in a query string, and every query-string value is
-  percent-encoded.
+  body. A client secret travels in exactly one place per request, body or
+  `Authorization` header (`clientAuth: 'basic'` on `SF_WebAppConnect`), never
+  a URL; a public web-server client sends none. Nothing credential-bearing
+  goes in a query string, and every query-string value is percent-encoded.
+- **No redirects on token requests.** A token request does not follow an HTTP
+  redirect, so a `3xx` answer cannot make the HTTP client re-send the body or
+  the header to another location; it fails with a redacted error instead. Only
+  the authorize request, which carries no secret, follows redirects.
 - **Redacted errors.** A network failure throws an error built only from the
   HTTP status and Salesforce's `error` / `error_description`. The request
   body, URL, headers, and the original transport rejection are never attached,

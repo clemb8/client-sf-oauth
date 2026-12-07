@@ -318,3 +318,33 @@ describe('SF_JWTConnect', () => {
     });
   });
 });
+
+// U4 transport-client-auth — the JWT request now goes through Transport and
+// must still send exactly what 0.8.1 sent.
+describe('SF_JWTConnect through Transport (U4)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(sign).mockImplementation(() => 'test.signed.jwt');
+    vi.mocked(axios.post).mockResolvedValue({ status: 200, data: {} });
+  });
+
+  // NFR2.3 — no redirect is followed on a token POST.
+  it('NFR2.3: posts the assertion with maxRedirects 0', async () => {
+    await new SF_JWTConnect(VALID_JWT_PARAMETERS).createJWTAndGetAccessToken();
+
+    const [, , config] = vi.mocked(axios.post).mock.calls[0];
+    expect(config?.maxRedirects).toBe(0);
+  });
+
+  // BR1.4, NFR1.1 — the library sets no Content-Type, and the body is unchanged.
+  it('BR1.4: sets no Content-Type and sends the 0.8.1 body byte for byte', async () => {
+    await new SF_JWTConnect(VALID_JWT_PARAMETERS).createJWTAndGetAccessToken();
+
+    const [, body, config] = vi.mocked(axios.post).mock.calls[0];
+    expect(config?.headers?.['Content-Type']).toBeUndefined();
+    expect(config?.headers?.Authorization).toBeUndefined();
+    expect(String(body)).toBe(
+      'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=test.signed.jwt'
+    );
+  });
+});

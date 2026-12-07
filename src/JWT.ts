@@ -1,10 +1,10 @@
 import { JWTParameters } from './interfaces/JWTParameters';
 import { sign } from 'jsonwebtoken';
-import axios, { AxiosResponse } from 'axios';
+import type { AxiosResponse } from 'axios';
 import fs from 'fs';
 import { InvalidParameterError, requireLoginUrl, requireNonEmptyString } from './validation';
-import { redactTransportError } from './errors';
-import { joinUrl, trimTrailingSlashes } from './url';
+import { trimTrailingSlashes } from './url';
+import { postForm } from './transport';
 
 export default class JWT {
   private iss: string;
@@ -80,18 +80,17 @@ export default class JWT {
   }
 
   public async requestAccessToken(jwt: string): Promise<AxiosResponse> {
-    const endpoint = joinUrl(this.aud, this.service);
-    const params = new URLSearchParams();
-    params.append('grant_type', this.grantType);
-    params.append('assertion', jwt);
-
-    try {
-      const axiosResponse: AxiosResponse = await axios.post(endpoint, params);
-      return axiosResponse;
-    } catch (cause) {
-      // The rejection carries the signed assertion on `config`; redact it.
-      throw redactTransportError(cause, 'JWT bearer token request');
-    }
+    // No client credential: the signed assertion is the proof. No Content-Type
+    // either, so axios adds its own default for a form body exactly as in 0.8.1.
+    // Transport redacts any failure, because the rejection carries the
+    // assertion on `config`.
+    return postForm({
+      host: this.aud,
+      path: this.service,
+      operation: 'JWT bearer token request',
+      body: { grant_type: this.grantType, assertion: jwt },
+      formContentType: false,
+    });
   }
 
   public async createJWTAndGetAccessToken(passphrase?: string): Promise<AxiosResponse> {

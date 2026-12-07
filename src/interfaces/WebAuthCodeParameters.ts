@@ -2,7 +2,8 @@ import { Parameters } from './Parameters';
 import { WebAppParameters } from './WebAppParameters';
 
 export interface WebAuthCodeParameters extends Parameters, WebAppParameters {
-  clientSecret: string;
+  /** Optional: omit it for a public client (see `WebAppParameters.clientSecret`). */
+  clientSecret?: string;
   scope?: string;
   state?: string;
   immediate?: boolean;

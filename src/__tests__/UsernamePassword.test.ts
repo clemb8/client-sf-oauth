@@ -63,3 +63,32 @@ describe('SF_PassConnect', () => {
     );
   });
 });
+
+// U4 transport-client-auth — the password request now goes through Transport
+// and must still send exactly what 0.8.1 sent.
+describe('SF_PassConnect through Transport (U4)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(axios.post).mockResolvedValue({ status: 200, data: {} });
+  });
+
+  // NFR1.1, BR5.1 — byte order and headers identical to 0.8.1.
+  it('NFR1.1: sends the 0.8.1 body byte for byte with the 0.8.1 headers only', async () => {
+    await new SF_PassConnect(VALID_PASS_PARAMETERS).requestAccessToken();
+
+    const [, body, config] = vi.mocked(axios.post).mock.calls[0];
+    expect(String(body)).toBe(
+      'grant_type=password&client_id=test-client-id&client_secret=test-client-secret' +
+        '&username=test%40example.invalid&password=test-passwordtest-usertoken'
+    );
+    expect(config?.headers).toEqual({ 'Content-Type': 'application/x-www-form-urlencoded' });
+  });
+
+  // NFR2.3 — no redirect is followed on a token POST.
+  it('NFR2.3: posts the password grant with maxRedirects 0', async () => {
+    await new SF_PassConnect(VALID_PASS_PARAMETERS).requestAccessToken();
+
+    const [, , config] = vi.mocked(axios.post).mock.calls[0];
+    expect(config?.maxRedirects).toBe(0);
+  });
+});
