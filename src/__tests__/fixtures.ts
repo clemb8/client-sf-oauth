@@ -109,9 +109,23 @@ export function serializeEveryWay(value: unknown): string {
   ].join('\n');
 }
 
+/**
+ * The base64 part of the `Authorization: Basic` value for the placeholder web
+ * client (`clientAuth: 'basic'`): base64("test-client-id:test-client-secret").
+ * A precomputed literal, so `transport.test.ts` can cross-check it against the
+ * encoder and an encoder change fails there instead of silently moving a needle.
+ */
+export const PLACEHOLDER_BASIC_BASE64 = 'dGVzdC1jbGllbnQtaWQ6dGVzdC1jbGllbnQtc2VjcmV0';
+
+/** The full `Authorization` header value for the placeholder web client in `'basic'` mode. */
+export const PLACEHOLDER_BASIC_HEADER = `Basic ${PLACEHOLDER_BASIC_BASE64}`;
+
 /** Every credential-ish string that must never survive into a thrown error. */
 export const CREDENTIAL_NEEDLES = [
   VALID_PASS_PARAMETERS.clientSecret,
   VALID_PASS_PARAMETERS.password,
   'test-bearer-token',
+  // BR6.1, NFR2.5 — the secret's other shape once it travels in a Basic header.
+  PLACEHOLDER_BASIC_HEADER,
+  PLACEHOLDER_BASIC_BASE64,
 ];

@@ -1,8 +1,7 @@
-import axios, { AxiosResponse } from 'axios';
+import type { AxiosResponse } from 'axios';
 import { PassParameters } from './interfaces/PassParameters';
 import { optionalString, requireHttpsUrl, requireNonEmptyString } from './validation';
-import { redactTransportError } from './errors';
-import { joinUrl } from './url';
+import { postForm } from './transport';
 
 /**
  * Salesforce OAuth 2.0 Username-Password flow.
@@ -52,29 +51,29 @@ export default class UsernamePassword {
   }
 
   public async requestAccessToken(): Promise<AxiosResponse> {
-    // `URLSearchParams` performs correct `application/x-www-form-urlencoded`
-    // escaping. The previous implementation concatenated `encodeURI()` output,
-    // which leaves `&`, `=`, `+`, `?`, `#` and `/` unescaped — a credential
-    // containing any of those injected extra parameters into the token request.
-    const body = new URLSearchParams();
-    body.append('grant_type', this.grantType);
-    body.append('client_id', this.parameters.clientId);
-    body.append('client_secret', this.parameters.clientSecret);
-    body.append('username', this.parameters.username);
-    // Concatenate BEFORE encoding, so the boundary between the two values is
-    // escaped along with the values themselves.
-    body.append('password', `${this.parameters.password}${this.parameters.usertoken}`);
-
-    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
-
-    const endpoint = joinUrl(this.parameters.host, this.service);
-
-    try {
-      const axiosResponse: AxiosResponse = await axios.post(endpoint, body, { headers });
-      return axiosResponse;
-    } catch (cause) {
-      // Never let the raw rejection out: it carries the form body on `config`.
-      throw redactTransportError(cause, 'password grant token request');
-    }
+    // Transport form-encodes the body with `URLSearchParams`, which performs
+    // correct `application/x-www-form-urlencoded` escaping. The previous
+    // implementation concatenated `encodeURI()` output, which leaves `&`, `=`,
+    // `+`, `?`, `#` and `/` unescaped — a credential containing any of those
+    // injected extra parameters into the token request. Transport places
+    // client_id and client_secret right after grant_type, as 0.8.1 did, and
+    // redacts any failure: the raw rejection carries the form body on `config`.
+    return postForm({
+      host: this.parameters.host,
+      path: this.service,
+      operation: 'password grant token request',
+      body: {
+        grant_type: this.grantType,
+        username: this.parameters.username,
+        // Concatenate BEFORE encoding, so the boundary between the two values is
+        // escaped along with the values themselves.
+        password: `${this.parameters.password}${this.parameters.usertoken}`,
+      },
+      credential: {
+        clientId: this.parameters.clientId,
+        clientSecret: this.parameters.clientSecret,
+      },
+      credentialAfter: 'grant_type',
+    });
   }
 }

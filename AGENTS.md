@@ -122,6 +122,44 @@ Rules that are not optional:
 - If the developer supplies their own PKCE pair, pass `code_verifier` (the
   challenge is derived) or `code_challenge` + `code_challenge_method`, and pass
   that verifier to the exchange yourself.
+- **`clientAuth` chooses where the client secret travels** on the token
+  exchange: `'post'` (default) = the `client_secret` body field; `'basic'` = an
+  `Authorization: Basic` header, with only `client_id` in the body. Any other
+  value throws at construction, and `'basic'` without `clientSecret` throws.
+  Both work with the same consumer key and secret of the External Client App
+  (or Connected App). Never put `clientAuth` in the authorize URL yourself; the
+  library keeps it out.
+- **A public client omits `clientSecret`** (External Client App or Connected
+  App with "Require secret for Web Server Flow" off). PKCE then protects the
+  exchange, and `requestAccessTokenWithCode` throws (`field: 'codeVerifier'`)
+  before any network call when no verifier is known: always pass the persisted
+  verifier. Do not pass an empty string to mean "no secret"; it throws. If the
+  app is confidential, read the secret from the environment and fail fast when
+  it is missing, because a missing secret now selects the public-client mode.
+
+```ts
+import { SF_WebAppConnect, WebAuthCodeParameters } from 'client-sf-oauth';
+
+// Confidential client, secret in the Authorization header.
+export const basicParameters: WebAuthCodeParameters = {
+  host: process.env.SF_HOST ?? 'https://login.salesforce.com',
+  clientId: process.env.SF_CLIENT_ID!,
+  clientSecret: process.env.SF_CLIENT_SECRET!,
+  redirectURI: process.env.SF_REDIRECT_URI!,
+  clientAuth: 'basic',
+};
+
+// Public client: no clientSecret; the verifier is mandatory on the exchange.
+export async function finishPublicLogin(code: string, codeVerifier: string): Promise<string> {
+  const client = new SF_WebAppConnect({
+    host: process.env.SF_HOST ?? 'https://login.salesforce.com',
+    clientId: process.env.SF_CLIENT_ID!,
+    redirectURI: process.env.SF_REDIRECT_URI!,
+  });
+  const response = await client.requestAccessTokenWithCode(code, codeVerifier);
+  return response.data.access_token;
+}
+```
 
 ## 4. Credential rules
 
@@ -132,6 +170,10 @@ Rules that are not optional:
 - **Never commit a key, secret, or `.env` file.** Read every credential from
   the environment or a secret manager; keep the PEM private key outside the
   repository.
+- **A client secret travels in exactly one place per request**, the body or
+  the `Authorization` header (`clientAuth`), never a URL. Token requests do not
+  follow redirects; a `3xx` answer is a redacted error, not something to retry
+  against the `Location`.
 - **`host` must be an absolute `https:` URL.** `http:` is rejected before any
   network call. Use `https://login.salesforce.com`,
   `https://test.salesforce.com`, or the org's My Domain.

@@ -4,6 +4,61 @@
      `npm version`; its `version` hook stages this file into the release
      commit. Nothing regenerates this file, so nothing overwrites it. -->
 
+### Unreleased
+
+<!-- Version chosen at the pre-publish step (0.8.2 or 0.9.0); rename this
+     heading to `### vX.Y.Z (YYYY/MM/DD)` before running `npm version`. -->
+
+Adds `clientAuth` and an optional client secret to the web-server flow, and
+routes every request of every flow through one internal transport module.
+A caller that passes no new option sends the same URL, body (keys, order and
+values) and headers as 0.8.1; the one wire-visible difference for every flow
+is that a token request no longer follows an HTTP redirect (see Security).
+
+#### Added
+
+- `WebAppParameters.clientAuth` (optional, `'post' | 'basic'`, default
+  `'post'`): where `SF_WebAppConnect` sends the client secret on the token
+  exchange. `'post'` keeps it in the `client_secret` body field, as before;
+  `'basic'` sends it only in an `Authorization: Basic` header (RFC 6749
+  §2.3.1: client id and secret are each form-encoded, joined with `:`, then
+  base64-encoded) and the body carries `client_id` alone. Both work with the
+  same External Client App (or Connected App) consumer key and secret.
+- Public web-server clients: `clientSecret` is now optional on
+  `WebAppParameters` and `WebAuthCodeParameters`. This is a deliberate
+  type-level relaxation: omitting it compiles and selects the public-client
+  mode, for an app with "Require secret for Web Server Flow" turned off,
+  where PKCE protects the exchange. `SF_PassConnect` and `SF_JWTConnect` are
+  unchanged and take no `clientAuth`.
+
+#### Security
+
+- New credential placement: with `clientAuth: 'basic'` the client secret
+  travels in an `Authorization: Basic` header instead of the request body.
+  It is sent in exactly one place per request, never in both and never in a
+  URL. Every thrown error stays redacted; the header is never read.
+- Token requests (`SF_WebAppConnect` code exchange, `SF_PassConnect`,
+  `SF_JWTConnect`) no longer follow HTTP redirects. In 0.8.1 a `307`/`308`
+  answer from the token endpoint made the HTTP client re-send the body, with
+  the secret, password or assertion, to the `Location` it named. A redirect
+  answer now throws the redacted `OAuthRequestError` with its `3xx` `status`.
+  The authorize request, which carries no secret, still follows redirects.
+- A missing `clientSecret` (`undefined`) on `SF_WebAppConnect` now selects
+  the public-client mode instead of throwing at construction. A confidential
+  app that forgot its secret therefore fails at the first token request
+  (`invalid_client`) rather than at startup; set `clientAuth: 'basic'` to keep
+  a construction-time check. An empty, blank or non-string `clientSecret` is
+  still rejected.
+- New input validation: `clientAuth` must be `'post'` or `'basic'`, and
+  `'basic'` requires `clientSecret`; both are checked in the constructor,
+  before any network access, and throw `InvalidParameterError` naming the
+  field without echoing the value. `clientAuth` is never forwarded to the
+  authorize URL.
+- A public client (no `clientSecret`) refuses to exchange a code when no PKCE
+  verifier is known: `requestAccessTokenWithCode` throws
+  `InvalidParameterError` with `field: 'codeVerifier'` before any request is
+  sent.
+
 ### v0.8.1 (2026/12/05)
 
 Documentation release. **No runtime code changed**: `src/` and the compiled

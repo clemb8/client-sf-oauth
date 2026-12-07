@@ -14,6 +14,11 @@
  *
  * The full round trip is available as an opt-in manual run: paste a real code
  * into `SF_WEB_AUTH_CODE` and the final test unskips. See e2e/README.md.
+ *
+ * `SF_WEB_CLIENT_SECRET` is optional (FR4.4). Without it every case runs the
+ * flow as a public client, where PKCE alone protects the exchange. With it, an
+ * extra probe checks that Salesforce accepts the secret in an
+ * `Authorization: Basic` header (`clientAuth: 'basic'`).
  */
 
 import { describe, expect, it } from 'vitest';
@@ -25,12 +30,36 @@ import { expectNoCredentialLeak, expectRedactedOAuthError, expectTokenResponse }
 import { fetchUserInfo, revokeToken } from './helpers/salesforce';
 
 const run = hasEnv('webapp');
+const webSecret = optionalEnv('SF_WEB_CLIENT_SECRET');
+
+/**
+ * OAuth errors that mean "the code was rejected" for a deliberately invalid
+ * code: a well-formed-but-wrong code yields `invalid_grant`; a code Salesforce
+ * cannot even parse yields `unknown_error`.
+ */
+const INVALID_CODE_ERRORS = ['invalid_grant', 'unknown_error', 'invalid_request'] as const;
+
+/**
+ * BR6.3, NFR1.2 — the only answer that proves a 'basic' client authenticated:
+ * the client was accepted and only the code was rejected.
+ */
+const BASIC_PROBE_ACCEPTED = ['invalid_grant'] as const;
+
+/** BR6.4 — the manual round trip's mode, from SF_WEB_CLIENT_AUTH ('post' by default). */
+function manualClientAuth(): 'post' | 'basic' {
+  const value = optionalEnv('SF_WEB_CLIENT_AUTH') ?? 'post';
+  if (value !== 'post' && value !== 'basic') {
+    throw new Error('E2E: SF_WEB_CLIENT_AUTH must be "post" or "basic" when set.');
+  }
+  return value;
+}
 
 describe.skipIf(!run)(`Web Server flow [${run ? 'live' : skipReason('webapp')}]`, () => {
   function connect(overrides: Record<string, unknown> = {}) {
     return new SF_WebAppConnect({
       clientId: env('SF_WEB_CLIENT_ID'),
-      clientSecret: env('SF_WEB_CLIENT_SECRET'),
+      // Unset means a public client (FR4.4); blank counts as unset.
+      clientSecret: webSecret,
       host: env('SF_WEB_HOST'),
       redirectURI: env('SF_WEB_REDIRECT_URI'),
       ...overrides,
@@ -117,12 +146,17 @@ describe.skipIf(!run)(`Web Server flow [${run ? 'live' : skipReason('webapp')}]`
     });
 
     try {
-      await connect().requestAccessTokenWithCode('deliberately-invalid-code').catch(() => undefined);
+      // A verifier is passed so a public client (no SF_WEB_CLIENT_SECRET) reaches the wire too.
+      await connect()
+        .requestAccessTokenWithCode('deliberately-invalid-code', createPkcePair().codeVerifier)
+        .catch(() => undefined);
     } finally {
       axios.interceptors.request.eject(interceptor);
     }
 
-    expect(observedUrl, 'the client secret must never be in a URL').not.toContain(env('SF_WEB_CLIENT_SECRET'));
+    if (webSecret !== undefined) {
+      expect(observedUrl, 'the client secret must never be in a URL').not.toContain(webSecret);
+    }
     expect(observedUrl, 'the authorization code must never be in a URL').not.toContain('deliberately-invalid-code');
     expect(observedUrl, 'no OAuth parameter belongs in the query string').not.toMatch(/[?&](client_secret|code|redirect_uri)=/);
 
@@ -133,22 +167,56 @@ describe.skipIf(!run)(`Web Server flow [${run ? 'live' : skipReason('webapp')}]`
 
   it('rejects an invalid authorization code with a redacted error', async () => {
     try {
-      await connect().requestAccessTokenWithCode('deliberately-invalid-code');
+      // A public client needs a PKCE verifier to exchange a code, so always pass one.
+      await connect().requestAccessTokenWithCode('deliberately-invalid-code', createPkcePair().codeVerifier);
       expect.unreachable('an invalid code must not yield a token');
     } catch (error) {
       const redacted = expectRedactedOAuthError(error);
       expect(redacted.status).toBe(400);
-      // A well-formed-but-wrong code yields `invalid_grant`; a code Salesforce
-      // cannot even parse yields `unknown_error`. Both are rejections, and
-      // which one a given string produces is Salesforce's business, not this
-      // library's. The assertion that matters is the redaction below.
-      expect(
-        ['invalid_grant', 'unknown_error', 'invalid_request'],
-        'an invalid code must be rejected with a recognisable OAuth error',
-      ).toContain(redacted.error);
+      // Which rejection a given string produces is Salesforce's business, not
+      // this library's. The assertion that matters is the redaction below.
+      //
+      // AC4.1.5 — run as a public client (no SF_WEB_CLIENT_SECRET) against an
+      // External Client App that still requires a secret for the web-server
+      // flow, the token endpoint answers `invalid_client`. That is an org
+      // configuration outcome, not a library failure, so it is accepted only
+      // in that configuration.
+      const accepted: readonly string[] =
+        webSecret === undefined ? [...INVALID_CODE_ERRORS, 'invalid_client'] : INVALID_CODE_ERRORS;
+      expect(accepted, 'an invalid code must be rejected with a recognisable OAuth error').toContain(
+        redacted.error,
+      );
       expectNoCredentialLeak(error);
     }
   });
+
+  // BR6.3, NFR1.2 — Salesforce accepts the secret in an Authorization: Basic header.
+  // Special-character encoding is proven by the unit tests only (exact header bytes).
+  it.skipIf(webSecret === undefined)(
+    "authenticates with clientAuth 'basic': an invalid code is rejected as invalid_grant [needs SF_WEB_CLIENT_SECRET]",
+    async () => {
+      try {
+        await connect({ clientAuth: 'basic' }).requestAccessTokenWithCode(
+          'deliberately-invalid-code',
+          createPkcePair().codeVerifier,
+        );
+        expect.unreachable('an invalid code must not yield a token');
+      } catch (error) {
+        const redacted = expectRedactedOAuthError(error);
+        if (redacted.error === 'invalid_client') {
+          throw new Error(
+            "E2E: Salesforce rejected the client in clientAuth 'basic' mode (invalid_client). " +
+              'Check that SF_WEB_CLIENT_SECRET is the consumer secret of the External Client App ' +
+              '(or Connected App) named by SF_WEB_CLIENT_ID.',
+          );
+        }
+        expect(BASIC_PROBE_ACCEPTED, 'the client must authenticate; only the code is rejected').toContain(
+          redacted.error,
+        );
+        expectNoCredentialLeak(error);
+      }
+    },
+  );
 
   it('refuses a non-https host before any network call is made', () => {
     const insecure = env('SF_WEB_HOST').replace(/^https:/, 'http:');
@@ -166,9 +234,14 @@ describe.skipIf(!run)(`Web Server flow [${run ? 'live' : skipReason('webapp')}]`
   const manualVerifier = optionalEnv('SF_WEB_CODE_VERIFIER');
 
   it.skipIf(!manualCode)(
-    'exchanges a real authorization code for a working token [manual: SF_WEB_AUTH_CODE]',
+    'exchanges a real authorization code for a working token [manual: SF_WEB_AUTH_CODE, optional SF_WEB_CLIENT_AUTH]',
     async () => {
-      const response = await connect().requestAccessTokenWithCode(manualCode as string, manualVerifier);
+      // BR6.4 — SF_WEB_CLIENT_AUTH=basic runs the round trip with the secret in
+      // the Authorization header; unset or 'post' keeps it in the body.
+      const response = await connect({ clientAuth: manualClientAuth() }).requestAccessTokenWithCode(
+        manualCode as string,
+        manualVerifier,
+      );
 
       expect(response.status).toBe(200);
       const { access_token, instance_url } = expectTokenResponse(response.data);

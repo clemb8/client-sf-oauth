@@ -203,7 +203,7 @@ async function finishLogin(
   }
 
   const client = new SF_WebAppConnect(parameters);
-  // The verifier travels in the request body alongside the client secret.
+  // The verifier travels in the request body, never in a URL.
   const response = await client.requestAccessTokenWithCode(query.code, pending.codeVerifier);
 
   return {
@@ -225,6 +225,65 @@ derived from it) or `code_challenge` + `code_challenge_method` to the
 constructor, and pass the verifier to `requestAccessTokenWithCode` yourself.
 A single long-lived instance in a script needs neither: it reuses its own
 verifier automatically.
+
+### Where the client secret travels: `clientAuth`
+
+By default (`clientAuth: 'post'`) the token exchange sends the client secret as
+the `client_secret` field of the form-encoded request body, as every earlier
+release did. With `clientAuth: 'basic'` it travels only in an
+`Authorization: Basic` header (RFC 6749 §2.3.1) and the body carries
+`client_id` alone, which keeps the secret out of anything on the path that
+records request bodies. Both use the same consumer key and consumer secret of
+your External Client App (or Connected App); the Salesforce token endpoint
+accepts either form. Either way the secret is sent in **exactly one place per
+request** and never in a URL, and the token request never follows a redirect.
+
+```ts
+import { SF_WebAppConnect } from 'client-sf-oauth';
+
+const basicClient = new SF_WebAppConnect({
+  host: 'https://login.salesforce.com',
+  clientId: process.env.SF_CLIENT_ID!,
+  clientSecret: process.env.SF_CLIENT_SECRET!,
+  redirectURI: process.env.SF_REDIRECT_URI!,
+  clientAuth: 'basic', // 'post' (default) or 'basic'; anything else throws
+});
+
+export { basicClient };
+```
+
+### Public client (no secret)
+
+When the External Client App (or Connected App) has **"Require secret for Web
+Server Flow"** turned off, omit `clientSecret`. The token exchange then sends
+`client_id` and no secret at all, and **PKCE is what protects the exchange**:
+`requestAccessTokenWithCode` refuses to send a code without a verifier (it
+throws an error whose `field` is `codeVerifier`, before any network call).
+
+```ts
+import { SF_WebAppConnect } from 'client-sf-oauth';
+
+const publicClient = new SF_WebAppConnect({
+  host: 'https://login.salesforce.com',
+  clientId: process.env.SF_CLIENT_ID!,
+  redirectURI: process.env.SF_REDIRECT_URI!,
+});
+
+async function redeem(code: string, codeVerifier: string) {
+  // Same callback handling as above: verify `state`, then pass the saved verifier.
+  return publicClient.requestAccessTokenWithCode(code, codeVerifier);
+}
+
+export { redeem };
+```
+
+> **A missing secret now selects the public-client mode.** Before this
+> release, constructing `SF_WebAppConnect` without `clientSecret` threw. It now
+> succeeds, and a confidential app that forgot its secret fails at the first
+> token request (`invalid_client`) instead of at startup. If your app is
+> confidential, check that the secret is actually configured, or set
+> `clientAuth: 'basic'`, which still throws at construction without one. An
+> empty or blank `clientSecret` is still rejected.
 
 ## Quick start: Username/password (deprecated)
 
@@ -305,7 +364,7 @@ The entry point exports the names below.
 | `JWTParameters` | interface | `new SF_JWTConnect(parameters)` |
 | `WebAuthCodeParameters` | interface | `new SF_WebAppConnect(parameters)` |
 | `PassParameters` | interface | `new SF_PassConnect(parameters)` |
-| `WebAppParameters` | interface | Base of `WebAuthCodeParameters` (`clientId`, `clientSecret`, `host`, `redirectURI`) |
+| `WebAppParameters` | interface | Base of `WebAuthCodeParameters` (`clientId`, `clientSecret?`, `host`, `redirectURI`, `clientAuth?`) |
 
 Every constructor validates its input **before** any network or filesystem
 access and throws on a missing, empty, non-string, or non-`https:` value. Every
@@ -343,7 +402,8 @@ Constructor: `new SF_WebAppConnect(parameters: WebAuthCodeParameters)`
 |---|---|---|---|---|
 | `host` | `string` | yes | Absolute `https:` login host; trailing slash optional | — |
 | `clientId` | `string` | yes | Connected App consumer key | — |
-| `clientSecret` | `string` | yes | Connected App consumer secret. Sent only in the token-exchange request body | — |
+| `clientSecret` | `string` | no | External Client App (or Connected App) consumer secret. Sent only on the token exchange, in exactly one place (see `clientAuth`), never in a URL. Omit it for a public client ("Require secret for Web Server Flow" off), where PKCE protects the exchange. When set it must be non-empty | — (public client) |
+| `clientAuth` | `'post' \| 'basic'` | no | Where the secret travels on the token exchange: `'post'` = the `client_secret` body field; `'basic'` = an `Authorization: Basic` header, with only `client_id` in the body. `'basic'` requires `clientSecret`. Never forwarded to the authorize URL | `'post'` |
 | `redirectURI` | `string` | yes | Callback URL, matched exactly against the Connected App | — |
 | `state` | `string` | no | Opaque value Salesforce echoes back on the callback; use it as the CSRF check | — |
 | `scope` | `string` | no | Space-separated scopes to request | Connected App defaults |
@@ -357,7 +417,7 @@ Constructor: `new SF_WebAppConnect(parameters: WebAuthCodeParameters)`
 |---|---|---|
 | `codeVerifier` (getter) | `string \| undefined` | The PKCE verifier bound to the last `requestAuthCode()` call, or the one supplied at construction. `undefined` before the first authorize request. Treat it as a credential |
 | `requestAuthCode()` | `Promise<string>` | Builds `<host>/services/oauth2/authorize?client_id&redirect_uri&response_type=code&code_challenge&code_challenge_method[&state&scope&...]`, performs the request server-side following Salesforce's redirects, and resolves to the URL to send the user's browser to |
-| `requestAccessTokenWithCode(code: string, codeVerifier?: string)` | `Promise<AxiosResponse>` | POSTs `grant_type=authorization_code`, `code`, `client_id`, `client_secret`, `redirect_uri`, and `code_verifier` in the request body. An explicit `codeVerifier` wins over the instance's own; pass it whenever the callback is a different request from the authorize step |
+| `requestAccessTokenWithCode(code: string, codeVerifier?: string)` | `Promise<AxiosResponse>` | POSTs `grant_type=authorization_code`, `code`, `client_id`, `client_secret` (only with `clientAuth: 'post'`), `redirect_uri`, and `code_verifier` in the request body; with `clientAuth: 'basic'` the secret goes in the `Authorization` header instead. Does not follow redirects. An explicit `codeVerifier` wins over the instance's own; pass it whenever the callback is a different request from the authorize step. A public client (no `clientSecret`) throws before any network call when no verifier is known |
 
 ### SF_PassConnect (deprecated)
 
@@ -466,7 +526,8 @@ part of the npm package):
 See [`SECURITY.md`](https://github.com/clemb8/client-sf-oauth/blob/main/SECURITY.md)
 for supported versions, how to report a vulnerability privately, and the
 credential-handling guarantees the library makes (input validation before I/O,
-`https:`-only hosts, body-only credential transport, redacted errors).
+`https:`-only hosts, credentials in exactly one place per request and never in a
+URL, no redirects on token requests, redacted errors).
 
 ## Contributing
 

@@ -1,13 +1,29 @@
-import axios, { AxiosResponse } from 'axios';
+/**
+ * Salesforce OAuth 2.0 web-server (authorization code) flow, with PKCE.
+ *
+ * Inputs are validated at construction, before any I/O. Without a client secret
+ * the client is public and PKCE alone protects the exchange. Requests go through
+ * `transport.ts`, which places the secret in one spot and redacts failures.
+ */
+import type { AxiosResponse } from 'axios';
 import { WebAuthCodeParameters } from './interfaces/WebAuthCodeParameters';
 import { includeParametersQuery } from './utils';
-import { requireHttpsUrl, requireNonEmptyString } from './validation';
-import { redactTransportError } from './errors';
+import {
+  InvalidParameterError,
+  optionalNonEmptyString,
+  requireHttpsUrl,
+  requireNonEmptyString,
+  requireSecretForBasic,
+  resolveClientAuth,
+} from './validation';
 import { joinUrl } from './url';
 import { assertValidVerifier, createPkcePair, deriveChallenge } from './pkce';
+import { get, postForm, TransportCredential } from './transport';
 
 export default class WebApp {
   private parameters: WebAuthCodeParameters;
+  /** The client identity Transport places on every token request, fixed at construction. */
+  private readonly credential: TransportCredential;
 
   /**
    * The PKCE verifier for the in-flight authorization, when this instance
@@ -23,11 +39,14 @@ export default class WebApp {
       throw new TypeError('client-sf-oauth: parameters object is required.');
     }
 
-    // Validate before anything else so a bad host can never reach the network.
+    // Validate before anything else so a bad host can never reach the network (BR3.4 order).
     const host = requireHttpsUrl(parameters.host, 'host');
     const clientId = requireNonEmptyString(parameters.clientId, 'clientId');
-    const clientSecret = requireNonEmptyString(parameters.clientSecret, 'clientSecret');
+    // `undefined` means a public client; a blank or non-string secret still fails.
+    const clientSecret = optionalNonEmptyString(parameters.clientSecret, 'clientSecret');
     const redirectURI = requireNonEmptyString(parameters.redirectURI, 'redirectURI');
+    const clientAuth = resolveClientAuth(parameters.clientAuth, 'clientAuth');
+    requireSecretForBasic(clientAuth, clientSecret, 'clientSecret');
 
     // A caller-supplied challenge means the caller owns the verifier too, and
     // must pass it to requestAccessTokenWithCode. Validate the pair it implies.
@@ -38,6 +57,7 @@ export default class WebApp {
 
     // Defensive copy: the caller keeps ownership of the object it passed in.
     this.parameters = { ...parameters, host, clientId, clientSecret, redirectURI };
+    this.credential = { clientId, clientSecret, clientAuth };
   }
 
   /**
@@ -58,14 +78,10 @@ export default class WebApp {
     query.append('redirect_uri', this.parameters.redirectURI);
     query.append('response_type', 'code');
 
-    // PKCE. Salesforce requires it by default on Connected Apps created since
-    // Winter '23 and rejects the authorize request without it.
-    //
-    // Three cases, in precedence order:
-    //  1. the caller supplied a verifier — derive its challenge;
-    //  2. the caller supplied only a challenge — it owns the verifier and must
-    //     pass it to the exchange; forward the challenge untouched;
-    //  3. neither — generate a pair and keep the verifier for the exchange.
+    // PKCE, which Salesforce requires by default since Winter '23. In precedence
+    // order: a caller-supplied verifier (derive its challenge); a caller-supplied
+    // challenge only (the caller owns the verifier; forward it untouched); else
+    // generate a pair and keep the verifier for the exchange.
     if (this.parameters.code_verifier !== undefined) {
       this.verifier = this.parameters.code_verifier;
       query.append('code_challenge', deriveChallenge(this.verifier));
@@ -81,16 +97,12 @@ export default class WebApp {
     }
 
     const authorizeUrl = joinUrl(this.parameters.host, 'services/oauth2/authorize');
-    // Extra parameters (scope, state, code_challenge, ...) are encoded by
-    // `includeParametersQuery`. No credential-bearing key is ever included.
+    // Extra parameters (scope, state, ...) are encoded by `includeParametersQuery`;
+    // no credential-bearing key, and not `clientAuth`, is ever included.
     const endpoint = includeParametersQuery(this.parameters, `${authorizeUrl}?${query.toString()}`);
 
-    try {
-      const response = await axios.get(endpoint);
-      return response.request.res.responseUrl;
-    } catch (cause) {
-      throw redactTransportError(cause, 'authorization code request');
-    }
+    const response = await get({ url: endpoint, operation: 'authorization code request' });
+    return response.request.res.responseUrl;
   }
 
   /**
@@ -103,37 +115,36 @@ export default class WebApp {
    *                      a web application, where the callback is a different
    *                      request. Read `codeVerifier` after `requestAuthCode()`,
    *                      persist it in the session, and pass it back here.
+   *                      Required for a public client (no `clientSecret`): with
+   *                      no secret, nothing else proves possession of the code.
    */
-  public async requestAccessTokenWithCode(code: string, codeVerifier?: string) {
-    const endpoint = joinUrl(this.parameters.host, 'services/oauth2/token');
-
-    // Every one of these parameters travels in the request BODY. The previous
-    // implementation put them in the query string of a POST with an empty body,
-    // which wrote the Connected App secret into every access log, proxy log and
-    // referrer on the path.
-    const body = new URLSearchParams();
-    body.append('grant_type', 'authorization_code');
-    body.append('code', code);
-    body.append('client_id', this.parameters.clientId);
-    body.append('client_secret', this.parameters.clientSecret);
-    body.append('redirect_uri', this.parameters.redirectURI);
-
-    // The PKCE secret. Sent in the body with everything else — never in a URL.
-    // An explicit argument wins over the instance's own verifier, because the
-    // caller is the one that knows which authorization this code belongs to.
+  public async requestAccessTokenWithCode(
+    code: string,
+    codeVerifier?: string
+  ): Promise<AxiosResponse> {
+    // An explicit argument wins: the caller knows which authorization the code is for.
     const verifier = codeVerifier ?? this.verifier;
+    if (verifier === undefined && this.credential.clientSecret === undefined) {
+      throw new InvalidParameterError('codeVerifier', 'is required for a client without a secret');
+    }
     if (verifier !== undefined) {
       assertValidVerifier(verifier);
-      body.append('code_verifier', verifier);
     }
 
-    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
-
-    try {
-      const axiosResponse: AxiosResponse = await axios.post(endpoint, body, { headers });
-      return axiosResponse;
-    } catch (cause) {
-      throw redactTransportError(cause, 'authorization code token exchange');
-    }
+    // Nothing travels in the URL. Transport places the secret in exactly one spot: the
+    // body for 'post', the Authorization header for 'basic', nowhere for a public client.
+    return postForm({
+      host: this.parameters.host,
+      path: 'services/oauth2/token',
+      operation: 'authorization code token exchange',
+      body: {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: this.parameters.redirectURI,
+        ...(verifier === undefined ? {} : { code_verifier: verifier }),
+      },
+      credential: this.credential,
+      credentialAfter: 'code',
+    });
   }
 }

@@ -15,6 +15,9 @@ export function includeParametersQuery<T extends object>(configInput: T, endpoin
     'clientSecret',
     'host',
     'redirectURI',
+    // Where the client secret travels on the token request. It is library
+    // configuration, not an authorize parameter, and must never reach the URL.
+    'clientAuth',
     // PKCE. `code_verifier` is the secret half of the exchange and must NEVER
     // appear in the authorize URL — putting it there would hand an interceptor
     // the very value PKCE exists to withhold. The challenge and its method are

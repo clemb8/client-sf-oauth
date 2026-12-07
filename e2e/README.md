@@ -49,6 +49,10 @@ strictly stronger evidence, and it is why this suite is worth the setup:
 - The token exchange must send its parameters in a **request body**. An axios
   interceptor observes the real outbound request and asserts the client secret
   and the code never appear in the URL.
+- With `clientAuth: 'basic'` the client secret travels in an
+  `Authorization: Basic` header instead, so the leak check also searches for
+  that header's base64 value (`SF_WEB_CLIENT_BASIC`, derived from
+  `SF_WEB_CLIENT_ID` and `SF_WEB_CLIENT_SECRET` when both are set).
 
 If a failure message names a variable, it is telling you that variable's value
 leaked into an error. The message never prints the value itself.
@@ -123,6 +127,22 @@ Set the Connected App's **Callback URL** to whatever you put in
 path. `http://localhost:3000/oauth/callback` is fine — Salesforce permits
 plain HTTP for localhost.
 
+`SF_WEB_CLIENT_SECRET` is optional:
+
+- **Unset (public client).** Every case runs without a secret and PKCE alone
+  protects the code exchange. Turn off "Require secret for Web Server Flow" on
+  the External Client App (or Connected App) for this. If the app still
+  requires a secret, the invalid-code test gets `invalid_client`: that is an
+  org-configuration outcome, not a library failure, and it is accepted only
+  when no secret is set.
+- **Set.** The same cases send the secret in the body (`clientAuth: 'post'`,
+  the default), and one more case, the **Basic probe**, sends a deliberately
+  invalid code with `clientAuth: 'basic'`. It expects `invalid_grant` (the
+  client authenticated, only the code was rejected) and fails on
+  `invalid_client`. Without a secret it skips and says so by naming
+  `SF_WEB_CLIENT_SECRET`. The probe cannot exercise special characters in the
+  secret; the unit tests pin the exact header bytes for those.
+
 ## Why the Web Server flow is not fully automated
 
 Its middle step is a human logging in to Salesforce in a browser and granting
@@ -144,7 +164,7 @@ To exercise the full round trip once, by hand:
    ```
    node --env-file=.env -e "
    const { SF_WebAppConnect } = require('./dist');
-   const client = new SF_WebAppConnect({ host: process.env.SF_WEB_HOST, clientId: process.env.SF_WEB_CLIENT_ID, clientSecret: process.env.SF_WEB_CLIENT_SECRET, redirectURI: process.env.SF_WEB_REDIRECT_URI });
+   const client = new SF_WebAppConnect({ host: process.env.SF_WEB_HOST, clientId: process.env.SF_WEB_CLIENT_ID, clientSecret: process.env.SF_WEB_CLIENT_SECRET || undefined, redirectURI: process.env.SF_WEB_REDIRECT_URI });
    client.requestAuthCode().then((url) => { console.log('Open:', url); console.log('SF_WEB_CODE_VERIFIER=' + client.codeVerifier); });
    "
    ```
@@ -152,7 +172,13 @@ To exercise the full round trip once, by hand:
 3. You land on your redirect URI with `?code=...` in the query string. Copy
    that value.
 4. Put it in `SF_WEB_AUTH_CODE`, put the printed verifier in
-   `SF_WEB_CODE_VERIFIER`, and re-run within ~15 minutes.
+   `SF_WEB_CODE_VERIFIER`, and re-run within ~15 minutes. Both are needed:
+   the code is bound to that verifier, and a public client refuses to exchange
+   a code with no verifier at all.
+5. Optionally set `SF_WEB_CLIENT_AUTH=basic` (with `SF_WEB_CLIENT_SECRET`) to
+   run the round trip with the secret in the `Authorization: Basic` header.
+   Unset or `post` keeps it in the body; any other value fails the run and
+   names the variable.
 
 The code is single-use. Re-running the test again with the same value will
 correctly fail with `invalid_grant`. The verifier is a secret for as long as
@@ -180,4 +206,5 @@ the code is valid: clear both variables afterwards.
 | `invalid_grant` on JWT | User not pre-authorized on the app, or the certificate does not match the key |
 | `invalid_grant` on password | Wrong password, a missing security token, or the grant is disabled org-wide — the flow is deprecated and usually not runnable |
 | `redirect_uri_mismatch` | The Callback URL and `SF_WEB_REDIRECT_URI` differ |
+| `invalid_client` on Web Server | No `SF_WEB_CLIENT_SECRET` but the app requires one, or the secret does not belong to `SF_WEB_CLIENT_ID` |
 | Suite skipped unexpectedly | A variable is empty. The skip reason names which. |

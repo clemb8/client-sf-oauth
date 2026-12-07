@@ -6,6 +6,12 @@ vi.mock('axios', () => ({ default: { post: vi.fn(), get: vi.fn() } }));
 import axios from 'axios';
 import { SF_WebAppConnect } from '../index';
 import { HOSTILE_VALUE, VALID_WEBAPP_PARAMETERS } from './fixtures';
+import {
+  CREDENTIAL_NEEDLES,
+  PLACEHOLDER_BASIC_HEADER,
+  axiosRejectionWithCredentials,
+  serializeEveryWay,
+} from './fixtures';
 
 const RESPONSE_URL = 'https://app.example.invalid/callback?code=test-auth-code';
 
@@ -192,5 +198,196 @@ describe('SF_WebAppConnect', () => {
         expect((error as Error).message).not.toContain('not valid!');
       }
     });
+  });
+});
+
+// ── U4 transport-client-auth: clientAuth, the optional secret, and Transport ──
+
+const FORM = 'application/x-www-form-urlencoded';
+const VERIFIER = 'a'.repeat(43);
+const { clientSecret: _secret, ...PUBLIC_WEBAPP_PARAMETERS } = VALID_WEBAPP_PARAMETERS;
+const ENCODED_REDIRECT = 'https%3A%2F%2Fapp.example.invalid%2Fcallback';
+
+/** What a synchronous call threw, or `undefined`. */
+function thrownBy(action: () => unknown): unknown {
+  try {
+    action();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+/** What an asynchronous call rejected with, failing the test if it resolved. */
+async function rejectionOf(action: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await action();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected the call to reject');
+}
+
+function exchangeCall() {
+  const [url, body, config] = vi.mocked(axios.post).mock.calls[0];
+  return { url: String(url), body: String(body), config };
+}
+
+describe('SF_WebAppConnect clientAuth and public client (U4)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(axios.get).mockResolvedValue({ request: { res: { responseUrl: RESPONSE_URL } } });
+    vi.mocked(axios.post).mockResolvedValue({ status: 200, data: {} });
+  });
+
+  // BR3.1, NFR2.7 — AC3.2.1
+  it("AC3.2.1: rejects a clientAuth outside 'post' | 'basic', naming the field and never the value", () => {
+    for (const value of ['plain', '', 42]) {
+      const error = thrownBy(
+        () => new SF_WebAppConnect({ ...VALID_WEBAPP_PARAMETERS, clientAuth: value as never })
+      );
+      expect(error).toMatchObject({ name: 'InvalidParameterError', field: 'clientAuth' });
+      expect((error as Error).message).toMatch(/^client-sf-oauth: /);
+      if (value !== '') {
+        expect((error as Error).message).not.toContain(String(value));
+      }
+    }
+    expect(axios.get).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  // BR3.3, NFR2.7 — AC3.2.2
+  it("AC3.2.2: rejects clientAuth 'basic' without a clientSecret before any I/O", () => {
+    const error = thrownBy(
+      () => new SF_WebAppConnect({ ...PUBLIC_WEBAPP_PARAMETERS, clientAuth: 'basic' })
+    );
+    expect(error).toMatchObject({ name: 'InvalidParameterError', field: 'clientSecret' });
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  // BR3.2 — AC4.1.3: only `undefined` means "no secret".
+  it('AC4.1.3: still rejects a blank or non-string clientSecret', () => {
+    for (const value of ['', '  ', null, 0]) {
+      const error = thrownBy(
+        () => new SF_WebAppConnect({ ...VALID_WEBAPP_PARAMETERS, clientSecret: value as never })
+      );
+      expect(error).toMatchObject({ name: 'InvalidParameterError', field: 'clientSecret' });
+    }
+  });
+
+  // BR2.2, BR2.3, NFR2.1 — AC3.1.1 (credential handling, red first)
+  it("AC3.1.1: 'basic' sends the secret only in the exact Authorization header", async () => {
+    await new SF_WebAppConnect({
+      ...VALID_WEBAPP_PARAMETERS,
+      clientAuth: 'basic',
+      code_verifier: VERIFIER,
+    }).requestAccessTokenWithCode('test-auth-code');
+
+    const { url, body, config } = exchangeCall();
+    expect(config?.headers).toEqual({
+      'Content-Type': FORM,
+      Authorization: PLACEHOLDER_BASIC_HEADER,
+    });
+    expect(body).toBe(
+      `grant_type=authorization_code&code=test-auth-code&client_id=test-client-id&redirect_uri=${ENCODED_REDIRECT}&code_verifier=${VERIFIER}`
+    );
+    expect(body).not.toContain(VALID_WEBAPP_PARAMETERS.clientSecret);
+    expect(url).not.toContain(VALID_WEBAPP_PARAMETERS.clientSecret);
+  });
+
+  // BR6.1, NFR2.5 — AC3.1.3 (credential handling, red first): redaction through the flow
+  it("AC3.1.3: redacts a 'basic' exchange rejection that carries the Authorization header", async () => {
+    vi.mocked(axios.post).mockRejectedValue(
+      axiosRejectionWithCredentials({ authorization: PLACEHOLDER_BASIC_HEADER })
+    );
+    const client = new SF_WebAppConnect({ ...VALID_WEBAPP_PARAMETERS, clientAuth: 'basic' });
+
+    const thrown = await rejectionOf(() =>
+      client.requestAccessTokenWithCode('test-auth-code', VERIFIER)
+    );
+
+    // The request really was a 'basic' request ...
+    expect(exchangeCall().config?.headers?.Authorization).toBe(PLACEHOLDER_BASIC_HEADER);
+    // ... and nothing of it survives into what the caller can log.
+    const rendered = serializeEveryWay(thrown);
+    for (const needle of CREDENTIAL_NEEDLES) {
+      expect(rendered).not.toContain(needle);
+    }
+    expect(thrown).toMatchObject({ name: 'OAuthRequestError', status: 400 });
+    expect((thrown as Error).message).toBe(
+      'client-sf-oauth: authorization code token exchange failed with HTTP 400 — invalid_grant: authentication failure'
+    );
+  });
+
+  // BR2.4, FR4.3 — AC4.1.2 (credential handling, red first)
+  it('AC4.1.2: a public client sends client_id and the verifier, and no secret anywhere', async () => {
+    await new SF_WebAppConnect(PUBLIC_WEBAPP_PARAMETERS).requestAccessTokenWithCode(
+      'test-auth-code',
+      VERIFIER
+    );
+
+    const { body, config } = exchangeCall();
+    expect([...new URLSearchParams(body).keys()].sort()).toEqual([
+      'client_id',
+      'code',
+      'code_verifier',
+      'grant_type',
+      'redirect_uri',
+    ]);
+    expect(config?.headers).toEqual({ 'Content-Type': FORM });
+  });
+
+  // BR4.1, NFR2.6 — AC4.1.7
+  it('AC4.1.7: a public client refuses to exchange a code without a verifier, before any I/O', async () => {
+    const client = new SF_WebAppConnect(PUBLIC_WEBAPP_PARAMETERS);
+
+    const thrown = await rejectionOf(() => client.requestAccessTokenWithCode('test-auth-code'));
+
+    expect(thrown).toMatchObject({ name: 'InvalidParameterError', field: 'codeVerifier' });
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  // NFR-design R-01 — AC4.1.7: the guard runs at the exchange, not at construction.
+  it('AC4.1.7: constructs a public client without a verifier', () => {
+    const client = thrownBy(() => new SF_WebAppConnect(PUBLIC_WEBAPP_PARAMETERS));
+    expect(client).toBeUndefined();
+  });
+
+  // BR3.7, NFR2.8
+  it('NFR2.8: never forwards clientAuth to the authorize URL', async () => {
+    await new SF_WebAppConnect({
+      ...VALID_WEBAPP_PARAMETERS,
+      clientAuth: 'basic',
+    }).requestAuthCode();
+
+    const requested = String(vi.mocked(axios.get).mock.calls[0][0]);
+    expect(new URL(requested).searchParams.has('clientAuth')).toBe(false);
+    expect(requested).not.toContain('basic');
+  });
+
+  // NFR1.1, BR5.1 — AC3.1.2, AC3.2.3: no new option means the 0.8.1 request, byte for byte.
+  it('NFR1.1: sends the 0.8.1 exchange body byte for byte with the 0.8.1 headers only', async () => {
+    await new SF_WebAppConnect({
+      ...VALID_WEBAPP_PARAMETERS,
+      code_verifier: VERIFIER,
+    }).requestAccessTokenWithCode('test-auth-code');
+
+    const { url, body, config } = exchangeCall();
+    expect(url).toBe('https://login.salesforce.invalid/services/oauth2/token');
+    expect(body).toBe(
+      'grant_type=authorization_code&code=test-auth-code&client_id=test-client-id' +
+        `&client_secret=test-client-secret&redirect_uri=${ENCODED_REDIRECT}&code_verifier=${VERIFIER}`
+    );
+    expect(config?.headers).toEqual({ 'Content-Type': FORM });
+  });
+
+  // NFR2.3 — no redirect on the token POST; the authorize GET still follows them.
+  it('NFR2.3: sets maxRedirects 0 on the exchange and nothing on the authorize GET', async () => {
+    const client = new SF_WebAppConnect(VALID_WEBAPP_PARAMETERS);
+    await client.requestAuthCode();
+    await client.requestAccessTokenWithCode('test-auth-code');
+
+    expect(exchangeCall().config?.maxRedirects).toBe(0);
+    expect(vi.mocked(axios.get).mock.calls[0]).toHaveLength(1);
   });
 });
