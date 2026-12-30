@@ -6,10 +6,15 @@ and what never to do with the credentials involved. Contributor instructions
 are in `CONTRIBUTING.md`; the full API reference is in `README.md`; a compact
 machine summary is in `llms.txt`.
 
-Package facts you can rely on for 0.7.x: CommonJS, Node `>=20`, bundled
-`.d.ts`, seven exports (`SF_JWTConnect`, `SF_WebAppConnect`, `SF_PassConnect`,
-`JWTParameters`, `WebAuthCodeParameters`, `PassParameters`, `WebAppParameters`).
-Nothing else is importable from the entry point.
+Package facts you can rely on: CommonJS, Node `>=20`, bundled `.d.ts`. These
+names, and nothing else, are importable from the entry point:
+
+- Flows: `SF_JWTConnect`, `SF_WebAppConnect`, `SF_PassConnect`.
+- Their parameters: `JWTParameters`, `WebAuthCodeParameters`,
+  `PassParameters`, `WebAppParameters`.
+- Token response: `parseTokenResponse`, `TokenResponse`.
+- Errors: `OAuthError` (also exported as `OAuthRequestError`),
+  `InvalidParameterError`, `TokenResponseError`, and the type `OAuthErrorCode`.
 
 ## 1. Choose the flow
 
@@ -27,7 +32,7 @@ that uses it keeps working.
 ## 2. Wire the JWT bearer flow
 
 ```ts
-import { SF_JWTConnect, JWTParameters } from 'client-sf-oauth';
+import { SF_JWTConnect, JWTParameters, parseTokenResponse } from 'client-sf-oauth';
 
 const parameters: JWTParameters = {
   clientId: process.env.SF_CLIENT_ID!,        // Connected App consumer key
@@ -41,7 +46,8 @@ const parameters: JWTParameters = {
 export async function getSalesforceToken(): Promise<{ accessToken: string; instanceUrl: string }> {
   const client = new SF_JWTConnect(parameters);
   const response = await client.createJWTAndGetAccessToken(process.env.SF_PRIVATE_KEY_PASSPHRASE);
-  return { accessToken: response.data.access_token, instanceUrl: response.data.instance_url };
+  const token = parseTokenResponse({ input: response });
+  return { accessToken: token.access_token, instanceUrl: token.instance_url };
 }
 ```
 
@@ -65,7 +71,7 @@ between them: `state` and `codeVerifier`.
 
 ```ts
 import { randomBytes } from 'node:crypto';
-import { SF_WebAppConnect, WebAuthCodeParameters } from 'client-sf-oauth';
+import { SF_WebAppConnect, WebAuthCodeParameters, parseTokenResponse } from 'client-sf-oauth';
 
 const parameters: WebAuthCodeParameters = {
   host: process.env.SF_HOST ?? 'https://login.salesforce.com',
@@ -97,7 +103,8 @@ export async function finishLogin(
   }
   const client = new SF_WebAppConnect(parameters);
   const response = await client.requestAccessTokenWithCode(query.code, pending.codeVerifier);
-  return { accessToken: response.data.access_token, instanceUrl: response.data.instance_url };
+  const token = parseTokenResponse({ input: response });
+  return { accessToken: token.access_token, instanceUrl: token.instance_url };
 }
 ```
 
@@ -138,7 +145,7 @@ Rules that are not optional:
   it is missing, because a missing secret now selects the public-client mode.
 
 ```ts
-import { SF_WebAppConnect, WebAuthCodeParameters } from 'client-sf-oauth';
+import { SF_WebAppConnect, WebAuthCodeParameters, parseTokenResponse } from 'client-sf-oauth';
 
 // Confidential client, secret in the Authorization header.
 export const basicParameters: WebAuthCodeParameters = {
@@ -157,7 +164,7 @@ export async function finishPublicLogin(code: string, codeVerifier: string): Pro
     redirectURI: process.env.SF_REDIRECT_URI!,
   });
   const response = await client.requestAccessTokenWithCode(code, codeVerifier);
-  return response.data.access_token;
+  return parseTokenResponse({ input: response }).access_token;
 }
 ```
 
@@ -166,7 +173,9 @@ export async function finishPublicLogin(code: string, codeVerifier: string): Pro
 - **Never log the caught error object.** Log `error.message` only. The library
   redacts what it throws, but a logger that serializes the whole object is the
   habit to avoid.
-- **Never log `response` or `response.data`.** They carry `access_token`.
+- **Never log a `TokenResponse`, `response` or `response.data`.** They carry
+  `access_token`, and may carry a refresh token and an ID token. Print
+  `instance_url` and a fixed text such as "token received" instead.
 - **Never commit a key, secret, or `.env` file.** Read every credential from
   the environment or a secret manager; keep the PEM private key outside the
   repository.
@@ -181,43 +190,76 @@ export async function finishPublicLogin(code: string, codeVerifier: string): Pro
   non-`https:` value throws an error naming the parameter and never echoing
   the value. Do not wrap constructors in code that swallows the error.
 
-## 5. Where the token is
+## 5. Read the token
 
-Every token method resolves to the `AxiosResponse` of the token endpoint.
-`response.status` is the HTTP status; `response.data` is Salesforce's token
-JSON, typed `any` in 0.7.x:
+Every token method resolves to the `AxiosResponse` of the token endpoint. Pass
+it to `parseTokenResponse({ input: response })`. Pass an object with an `input`
+key: the bare response is refused.
 
-| Field | Meaning |
+| Field of `TokenResponse` | Meaning |
 |---|---|
-| `response.data.access_token` | Bearer token: `Authorization: Bearer <access_token>` |
-| `response.data.instance_url` | Base URL for API calls |
-| `response.data.id` | Identity URL of the user |
-| `response.data.token_type` | `Bearer` |
-| `response.data.issued_at` | Epoch milliseconds, as a string |
-| `response.data.signature` | HMAC of `id` + `issued_at`, keyed with the consumer secret |
-| `response.data.scope` | Granted scopes (web server flow) |
+| `access_token` | Bearer token: `Authorization: Bearer <access_token>` |
+| `instance_url` | Base URL for API calls, always an absolute `https:` URL |
+| `token_type` | `Bearer` |
+| `id?` | Identity URL of the user |
+| `issued_at?` | Epoch milliseconds, as a string. Absent on the JWT bearer flow |
+| `signature?` | HMAC of `id` + `issued_at`, keyed with the consumer secret. Absent on the JWT bearer flow, and not verified by the parser |
+| `scope?` | Granted scopes |
+| `refresh_token?`, `id_token?` | Present when the app was granted them. Credentials |
+| `sfdc_community_url?`, `sfdc_community_id?` | Experience Cloud site |
 
-Annotate the two fields you use (`const accessToken: string = response.data.access_token`)
-rather than propagating `any`.
+Any other field Salesforce sends is kept and typed `unknown`. Do not write a
+cast or your own shape check around the response: the parser replaces both.
 
 ## 6. Handle errors
 
-- Every message starts with `client-sf-oauth:`.
-- Network failures: `status?`, `error?` (Salesforce `error`, e.g.
-  `invalid_grant`), `errorDescription?`, `code?` (e.g. `ECONNREFUSED`).
-- Constructor validation failures: `field` names the parameter.
+Check the class with `instanceof`. The three classes are independent, so the
+order does not matter.
+
+```ts
+import {
+  InvalidParameterError,
+  OAuthError,
+  TokenResponseError,
+} from 'client-sf-oauth';
+
+/** One log line for a failed login. It never contains a credential. */
+export function describeLoginFailure(error: unknown): string {
+  if (error instanceof OAuthError) {
+    // Salesforce refused, or the request did not complete.
+    return `Login refused: ${error.error ?? error.code ?? 'unknown'} (HTTP ${error.status ?? 'none'})`;
+  }
+  if (error instanceof InvalidParameterError) {
+    return `Wrong configuration: ${error.field}`;
+  }
+  if (error instanceof TokenResponseError) {
+    // Salesforce answered, but not with a usable token.
+    return `Unusable token response: ${error.field}`;
+  }
+  // Anything else, such as a wrong key passphrase (a plain Error).
+  return 'Login failed: unexpected error';
+}
+```
+
+- `OAuthError`: `status?`, `error?` (Salesforce `error`, e.g. `invalid_grant`),
+  `error_description?` (also as `errorDescription?`), `code?` (e.g.
+  `ECONNREFUSED`). `error` accepts codes outside `OAuthErrorCode`: always keep
+  a default branch.
+- `InvalidParameterError` and `TokenResponseError`: `field` names the parameter
+  or the response field, never its value.
 - A non-object `parameters` argument or a malformed PKCE verifier throws a
   `TypeError`.
-- **The error classes are not exported from the entry point in 0.7.x.** Do not
-  generate `import { OAuthRequestError } from 'client-sf-oauth'` or an
-  `instanceof OAuthRequestError` check; it will not compile. Match on
-  `error instanceof Error && error.message.startsWith('client-sf-oauth:')` and
-  read the properties above, as in the `README.md` Errors section.
+- Every message starts with `client-sf-oauth:`, except a JWT signing failure
+  (wrong passphrase, unusable key), which is a plain `Error` from
+  `jsonwebtoken`. Existing code that checks
+  `error instanceof Error && error.message.startsWith('client-sf-oauth:')` keeps
+  working. Use it only as the fallback, for example when two copies of the
+  package are installed.
 
 ## 7. Deprecated password flow, if you must
 
 ```ts
-import { SF_PassConnect, PassParameters } from 'client-sf-oauth';
+import { SF_PassConnect, PassParameters, parseTokenResponse } from 'client-sf-oauth';
 
 const parameters: PassParameters = {
   host: process.env.SF_HOST ?? 'https://login.salesforce.com',
@@ -231,7 +273,7 @@ const parameters: PassParameters = {
 export async function getSalesforceTokenWithPassword(): Promise<string> {
   const client = new SF_PassConnect(parameters);   // editors flag this as deprecated; that is expected
   const response = await client.requestAccessToken();
-  return response.data.access_token;
+  return parseTokenResponse({ input: response }).access_token;
 }
 ```
 

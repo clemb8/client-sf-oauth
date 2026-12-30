@@ -1,4 +1,10 @@
-const oauth = require('client-sf-oauth');
+const {
+    InvalidParameterError,
+    OAuthError,
+    SF_PassConnect,
+    TokenResponseError,
+    parseTokenResponse
+} = require('client-sf-oauth');
 
 
 async function getAccessToken() {
@@ -13,14 +19,21 @@ async function getAccessToken() {
     };
 
     try {
-        const connection = new oauth.SF_PassConnect(parameters);
+        const connection = new SF_PassConnect(parameters);
         const result = await connection.requestAccessToken();
-        console.log(result.data);
-    } catch (ex) {
-        // Never log the raw error: an axios rejection carries the form body and
-        // therefore the password. The library already redacts what it throws,
-        // so print only the message.
-        console.error('Password connect failed:', ex && ex.message ? ex.message : ex);
+        const token = parseTokenResponse({ input: result });
+        // Never log `token` or `result` themselves: both hold the access token.
+        console.log('Token received for', token.instance_url);
+    } catch (error) {
+        // Never log the error object itself. The library redacts what it
+        // throws, so its message is safe to print.
+        if (error instanceof InvalidParameterError) {
+            console.error(`Check the "${error.field}" setting:`, error.message);
+        } else if (error instanceof OAuthError || error instanceof TokenResponseError) {
+            console.error('Password connect failed:', error.message);
+        } else {
+            console.error('Password connect failed: unexpected error.');
+        }
     }
 
 }

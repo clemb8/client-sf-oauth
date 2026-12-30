@@ -14,19 +14,40 @@
  * put `config` back within reach of any structured logger.
  */
 
+/** The OAuth error codes Salesforce documents. It can return others. */
+export type OAuthErrorCode =
+  | 'invalid_grant'
+  | 'invalid_client'
+  | 'invalid_request'
+  | 'unsupported_grant_type'
+  | 'access_denied'
+  | 'invalid_scope'
+  | 'unauthorized_client'
+  | 'authorization_pending'
+  | 'slow_down'
+  | 'server_error'
+  | 'temporarily_unavailable';
+
 /**
  * A transport or protocol failure, stripped of credential material.
  *
  * Nothing on this error derives from the request body, the request URL, or the
- * request headers.
+ * request headers. The entry point exports it as `OAuthError` and as
+ * `OAuthRequestError`; `name` is always `'OAuthRequestError'`.
  */
 export class OAuthRequestError extends Error {
   /** HTTP status code, when the request reached Salesforce and got a response. */
   public readonly status?: number;
-  /** Salesforce's `error` field, e.g. `invalid_grant`. */
-  public readonly error?: string;
+  /**
+   * Salesforce's `error` field, e.g. `invalid_grant`. A code outside
+   * `OAuthErrorCode` is kept as it is; `string & {}` accepts it without
+   * collapsing the type to `string`, so editors still suggest the known codes.
+   */
+  public readonly error?: OAuthErrorCode | (string & {});
   /** Salesforce's `error_description` field. */
   public readonly errorDescription?: string;
+  /** The same value as `errorDescription`, under the name Salesforce uses. */
+  public readonly error_description?: string;
   /** Transport-level code for a request that never got a response, e.g. `ECONNREFUSED`. */
   public readonly code?: string;
 
@@ -44,6 +65,7 @@ export class OAuthRequestError extends Error {
     this.status = details.status;
     this.error = details.error;
     this.errorDescription = details.errorDescription;
+    this.error_description = details.errorDescription;
     this.code = details.code;
 
     // Preserve the prototype chain across the ES5 downlevel target so that

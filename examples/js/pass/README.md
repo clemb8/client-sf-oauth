@@ -27,7 +27,7 @@ npm install
 node index.js
 ```
 
-The script prints the token response on success and only the error message on
-failure — never the error object, which could carry the request body.
+On success the script prints the org's `instance_url`, never the token. On
+failure it prints the error message only, never the error object.
 
 Full API reference: the root [README](../../README.md#api-reference).

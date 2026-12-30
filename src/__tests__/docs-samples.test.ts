@@ -178,6 +178,17 @@ describe('documentation samples type-check against src/index.ts (NFR3)', () => {
     COMPILE_TIMEOUT_MS
   );
 
+  // BR6.2 — AC11.1.9
+  it(
+    'AC11.1.9: rejects a sample that imports a name the entry point does not export',
+    () => {
+      const source = "import { NotExported } from 'client-sf-oauth';\nexport { NotExported };";
+      const diagnostics = compileSample({ index: 0, line: 1, source }, 'missing-export');
+      expect(diagnostics.join('\n')).toContain("no exported member 'NotExported'");
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
   // Guard against silently skipping: only ts/typescript fences are samples.
   it('extracts ts and typescript fences only', () => {
     const markdown = [

@@ -86,6 +86,38 @@ export function axiosRejectionWithCredentials(overrides: AxiosRejectionOverrides
   };
 }
 
+/** Placeholder tokens for a parsed response. Each one is in `CREDENTIAL_NEEDLES` (BR3.3). */
+export const PLACEHOLDER_ACCESS_TOKEN = 'test-access-token';
+export const PLACEHOLDER_REFRESH_TOKEN = 'test-refresh-token';
+export const PLACEHOLDER_ID_TOKEN = 'test-id-token';
+
+/** A token body as the web-server flow returns it, with every token it can carry. */
+export function webServerTokenBody(overrides: Record<string, unknown> = {}) {
+  return {
+    access_token: PLACEHOLDER_ACCESS_TOKEN,
+    refresh_token: PLACEHOLDER_REFRESH_TOKEN,
+    id_token: PLACEHOLDER_ID_TOKEN,
+    signature: 'test-signature',
+    scope: 'refresh_token openid api',
+    instance_url: 'https://acme.my.salesforce.invalid',
+    id: 'https://login.salesforce.invalid/id/00D000000000000EAA/005000000000000AAA',
+    token_type: 'Bearer',
+    issued_at: '1735500000000',
+    ...overrides,
+  };
+}
+
+/** A token body as the JWT bearer flow returns it: no `issued_at` and no `signature`. */
+export function jwtTokenBody() {
+  return {
+    access_token: PLACEHOLDER_ACCESS_TOKEN,
+    scope: 'api',
+    instance_url: 'https://acme.my.salesforce.invalid',
+    id: 'https://login.salesforce.invalid/id/00D000000000000EAA/005000000000000AAA',
+    token_type: 'Bearer',
+  };
+}
+
 /**
  * Render a thrown value every way an observer could reach it: the message, the
  * stack, `String()`, `inspect` with hidden properties and getters, and
@@ -128,4 +160,8 @@ export const CREDENTIAL_NEEDLES = [
   // BR6.1, NFR2.5 — the secret's other shape once it travels in a Basic header.
   PLACEHOLDER_BASIC_HEADER,
   PLACEHOLDER_BASIC_BASE64,
+  // BR3.3 — the tokens a parsed response carries.
+  PLACEHOLDER_ACCESS_TOKEN,
+  PLACEHOLDER_REFRESH_TOKEN,
+  PLACEHOLDER_ID_TOKEN,
 ];

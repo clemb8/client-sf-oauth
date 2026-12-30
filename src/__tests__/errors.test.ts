@@ -144,4 +144,54 @@ describe('transport error redaction', () => {
     expect(thrown).not.toHaveProperty('config');
     expect(thrown).not.toHaveProperty('request');
   });
+
+  // FR2.2, BR4.2, NFR2.3 — AC2.1.2
+  it('AC2.1.2: error_description is an own, enumerable copy of errorDescription', async () => {
+    const thrown = (await captureThrown()) as Error & Record<string, unknown>;
+
+    expect(thrown.error_description).toBe('authentication failure');
+    expect(thrown.error_description).toBe(thrown.errorDescription);
+    expect(Object.keys(thrown)).toContain('error_description');
+    expect(JSON.parse(JSON.stringify(thrown))).toMatchObject({
+      errorDescription: 'authentication failure',
+      error_description: 'authentication failure',
+    });
+  });
+
+  // FR2.3, BR4.4 — AC2.1.4
+  it('AC2.1.4: keeps an OAuth error code it does not know as it is', async () => {
+    vi.mocked(axios.post).mockRejectedValue(
+      axiosRejectionWithCredentials({ error: 'app_not_found' })
+    );
+
+    expect(await captureThrown()).toMatchObject({ error: 'app_not_found', status: 400 });
+  });
+
+  // FR2.5, BR4.3 — AC2.1.5: both description names stay in step when there is no response.
+  it('AC2.1.5: reports ECONNRESET with the code only, under both description names', async () => {
+    vi.mocked(axios.post).mockRejectedValue(rejectionWithoutResponse('ECONNRESET'));
+    const thrown = (await captureThrown()) as Error & Record<string, unknown>;
+
+    expect(thrown.code).toBe('ECONNRESET');
+    for (const absent of ['status', 'error', 'errorDescription', 'error_description']) {
+      expect(thrown, absent).toHaveProperty(absent, undefined);
+    }
+  });
+
+  // BR4.3, NFR2.3 — AC2.1.3: the alias opens no path back to the request.
+  it('AC2.1.3: carries exactly the redacted properties, with no response and no cause', async () => {
+    const thrown = (await captureThrown()) as Error;
+
+    expect(Object.keys(thrown).sort()).toEqual([
+      'code',
+      'error',
+      'errorDescription',
+      'error_description',
+      'name',
+      'status',
+    ]);
+    for (const absent of ['config', 'request', 'response', 'cause']) {
+      expect(thrown).not.toHaveProperty(absent);
+    }
+  });
 });
