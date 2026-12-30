@@ -4,8 +4,9 @@ Goal: cover every OAuth 2.0 / OpenID Connect flow and option that Salesforce
 exposes as an **authorization server** (Connected Apps and External Client
 Apps), while keeping the library small, typed and credential-safe.
 
-Baseline: **v0.7.1** ships three flows — JWT bearer, web-server
-(authorization code) with PKCE, and username-password (deprecated). Every
+Baseline: **v0.8.2** ships three flows — JWT bearer (with a My Domain or
+Experience Cloud `loginUrl`), web-server (authorization code) with PKCE,
+`clientAuth` and public clients, and username-password (deprecated). Every
 method returns a raw `AxiosResponse`; there is no token lifecycle, no
 identity endpoint, and no typed token response.
 
@@ -28,7 +29,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · ⛔ deliberately skipped
 | # | Salesforce flow | Grant / response type | Status | Target |
 |---|-----------------|-----------------------|--------|--------|
 | 1 | Web server (authorization code) + PKCE | `response_type=code`, `grant_type=authorization_code` | ✅ | — |
-| 2 | JWT bearer | `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` | 🟡 `aud` limited to login/test; no My Domain or Experience Cloud audience | 0.8 |
+| 2 | JWT bearer | `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` | ✅ `loginUrl` sets a My Domain or Experience Cloud audience (0.8.0) | — |
 | 3 | Username-password | `grant_type=password` | ✅ deprecated | removed in 1.0 |
 | 4 | **Refresh token** | `grant_type=refresh_token` | ❌ | **0.8** |
 | 5 | **Client credentials** | `grant_type=client_credentials` | ❌ | **0.8** |
@@ -54,9 +55,9 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · ⛔ deliberately skipped
 | UserInfo | `GET /services/oauth2/userinfo` | ❌ | 0.9 |
 | Identity URL | `GET <id>` (`/id/<orgId>/<userId>`) | ❌ | 0.9 |
 | OIDC discovery + JWKS | `/.well-known/openid-configuration`, `/id/keys` | ❌ | 0.9 |
-| Client authentication methods | `client_secret_post` only | 🟡 no `client_secret_basic`; secret mandatory even with PKCE | 0.8 |
+| Client authentication methods | `client_secret_post`, `client_secret_basic`, none (public client with PKCE) | ✅ web-server flow (0.8.2) | — |
 | Authorize URL builder without a network call | `requestAuthCode()` performs an HTTP GET and returns the redirect target | 🟡 | 0.8 |
-| Custom token-endpoint host for JWT | `aud` + POST host tied to `environment` | 🟡 | 0.8 |
+| Custom token-endpoint host for JWT | `loginUrl` sets both `aud` and the POST host | ✅ (0.8.0) | — |
 | Experience Cloud / community endpoints | `https://<site>/services/oauth2/...` | 🟡 works via `host`; untested, undocumented | 0.9 |
 | `format` / `Accept` on token endpoint | `format=json\|urlencoded\|xml` | ⛔ JSON only | never |
 | Token lifecycle helper | cache + auto-refresh + `instance_url` | ❌ | 0.10 |
@@ -76,10 +77,10 @@ flow. They are also the smallest to implement once the foundation exists.
    raw return is a 1.0 breaking change.
 2. **Typed OAuth errors**: `OAuthError extends TransportError` carrying
    `error` and `error_description` from the JSON body; redaction unchanged.
-3. **Client authentication** option on every confidential-client flow:
-   `clientAuth: 'post' | 'basic'`; `clientSecret` becomes optional on
-   `SF_WebAppConnect` when PKCE is active (ECA "require secret for web
-   server flow" off).
+3. ✅ **Client authentication** (shipped in 0.8.2 on `SF_WebAppConnect`):
+   `clientAuth: 'post' | 'basic'`; `clientSecret` is optional when PKCE is
+   active (ECA "require secret for web server flow" off). The new
+   confidential-client flows below take the same option.
 4. **`SF_RefreshTokenConnect`** (or `refresh(refreshToken)` on the web-server
    class): `grant_type=refresh_token`, `client_id`, optional
    `client_secret`, optional `format`. Document that `expires_in` is absent
@@ -89,9 +90,9 @@ flow. They are also the smallest to implement once the foundation exists.
    the "run as" integration user requirement.
 6. **Revoke** and **introspect** helpers (both authenticated with the client
    secret, both POST, form-encoded, redacted on failure).
-7. **JWT audience / endpoint** override: `loginUrl?: string` validated with
-   `requireHttpsUrl`; `environment` stays as the shorthand. Enables My Domain
-   and Experience Cloud audiences.
+7. ✅ **JWT audience / endpoint** override (shipped in 0.8.0):
+   `loginUrl?: string` validated with `requireLoginUrl`; `environment` stays
+   as the shorthand. Enables My Domain and Experience Cloud audiences.
 8. **`buildAuthorizeUrl()`** on `SF_WebAppConnect`: pure function, no
    network. `requestAuthCode()` stays for scripts and is documented as such.
 9. **Signature verification** of the token response (`signature` field)
@@ -144,15 +145,16 @@ and two error cases minimum) + e2e test behind the existing `SF_*` env gate
 
 ## 3. Cross-cutting rules for every item
 
-- **Secrets in bodies, never in URLs or errors.** Same `redactTransportError`
+- **Secrets in bodies or the `Authorization: Basic` header, never in URLs or
+  errors.** Same `redactTransportError`
   path for every new request.
 - **Validate at the boundary**: `requireHttpsUrl` for every host,
   `requireNonEmptyString` for every credential, schema check on every
   token-endpoint JSON body.
 - **Immutable parameters**: defensive copy in every constructor, no mutation
   after construction.
-- **One flow, one file**, ≤ 200 lines; shared transport in `src/transport.ts`
-  once a third flow needs it (extract, do not copy).
+- **One flow, one file**, ≤ 200 lines; every request goes through the shared
+  `src/transport.ts` (since 0.8.2; reuse, do not copy).
 - **Tests**: unit (mocked axios) + e2e (real org, env-gated) for each flow;
   `npm test` enforces an 80 % line-coverage floor on `src/`, armed by the
   test-foundation change (baseline 89.34 % of lines on the unchanged 0.7.1
