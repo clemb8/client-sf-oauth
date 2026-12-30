@@ -4,12 +4,12 @@ Goal: cover every OAuth 2.0 / OpenID Connect flow and option that Salesforce
 exposes as an **authorization server** (Connected Apps and External Client
 Apps), while keeping the library small, typed and credential-safe.
 
-Baseline: **v0.8.2** ships three flows — JWT bearer (with a My Domain or
-Experience Cloud `loginUrl`), web-server (authorization code) with PKCE,
-`clientAuth` and public clients, and username-password (deprecated). Every
-method returns a raw `AxiosResponse`; there is no token lifecycle and no
-identity endpoint. The release after it adds the refresh-token and
-client-credentials flows, the typed token response and the typed errors.
+Baseline: **v0.9.0** ships five flows — JWT bearer (with a My Domain or
+Experience Cloud `loginUrl`), client credentials, web-server (authorization
+code) with PKCE, `clientAuth` and public clients, refresh token, and
+username-password (deprecated) — with a typed token response and typed errors.
+Every method returns a raw `AxiosResponse`; there is no token lifecycle and no
+identity endpoint.
 
 Dates below come from Salesforce's published retirement schedule and shape
 the ordering:
@@ -32,15 +32,15 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · ⛔ deliberately skipped
 | 1 | Web server (authorization code) + PKCE | `response_type=code`, `grant_type=authorization_code` | ✅ | — |
 | 2 | JWT bearer | `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` | ✅ `loginUrl` sets a My Domain or Experience Cloud audience (0.8.0) | — |
 | 3 | Username-password | `grant_type=password` | ✅ deprecated | removed in 1.0 |
-| 4 | Refresh token | `grant_type=refresh_token` | ✅ (next release after 0.8.2) | — |
-| 5 | Client credentials | `grant_type=client_credentials` | ✅ (next release after 0.8.2) | — |
-| 6 | Device (IoT / CLI) | `response_type=device_code` then `grant_type=device` | ❌ | 0.9 |
-| 7 | Authorization code and credentials (headless login) | `response_type=code_credentials` | ❌ | 0.9 |
-| 8 | OpenID Connect on top of web server flow (`id_token`) | `scope=openid`, `nonce` | 🟡 `nonce` param accepted, `id_token` never verified | 0.9 |
-| 9 | SAML bearer assertion | `grant_type=urn:ietf:params:oauth:grant-type:saml2-bearer` | ❌ | 0.10 |
-| 10 | SAML assertion | `grant_type=assertion`, `assertion_type=urn:oasis:names:tc:SAML:2.0:profiles:SSO:browser` | ❌ | 0.10 |
-| 11 | Token exchange (RFC 8693, ECA only) | `grant_type=urn:ietf:params:oauth:grant-type:token-exchange` | ❌ | 0.10 |
-| 12 | Asset token (IoT) | `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` + `actor_token` | ❌ | 0.10 |
+| 4 | Refresh token | `grant_type=refresh_token` | ✅ (0.9.0) | — |
+| 5 | Client credentials | `grant_type=client_credentials` | ✅ (0.9.0) | — |
+| 6 | Device (IoT / CLI) | `response_type=device_code` then `grant_type=device` | ❌ | 0.10 |
+| 7 | Authorization code and credentials (headless login) | `response_type=code_credentials` | ❌ | 0.10 |
+| 8 | OpenID Connect on top of web server flow (`id_token`) | `scope=openid`, `nonce` | 🟡 `nonce` param accepted, `id_token` never verified | 0.10 |
+| 9 | SAML bearer assertion | `grant_type=urn:ietf:params:oauth:grant-type:saml2-bearer` | ❌ | 0.11 |
+| 10 | SAML assertion | `grant_type=assertion`, `assertion_type=urn:oasis:names:tc:SAML:2.0:profiles:SSO:browser` | ❌ | 0.11 |
+| 11 | Token exchange (RFC 8693, ECA only) | `grant_type=urn:ietf:params:oauth:grant-type:token-exchange` | ❌ | 0.11 |
+| 12 | Asset token (IoT) | `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` + `actor_token` | ❌ | 0.11 |
 | 13 | User-agent (implicit) | `response_type=token` | ⛔ retired 20 Feb 2027, tokens in URL | never |
 | 14 | Hybrid web server / hybrid app token | `response_type=code` + `grant_type=hybrid_refresh` | ⛔ Salesforce-mobile-only, needs Lightning session bridge | never unless requested |
 | 15 | Headless Identity (registration, passwordless, forgot password) | Experience Cloud REST, not token endpoint | ⛔ out of scope: not OAuth | never |
@@ -49,35 +49,35 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · ⛔ deliberately skipped
 
 | Item | Endpoint / parameter | Status | Target |
 |------|----------------------|--------|--------|
-| Typed token response | `access_token`, `refresh_token`, `instance_url`, `id`, `token_type`, `issued_at`, `signature`, `scope`, `id_token`, `sfdc_community_url`, `sfdc_community_id` | ✅ `parseTokenResponse` returns a `TokenResponse` (next release after 0.8.2); methods still return `AxiosResponse` | — |
-| Response signature check | HMAC-SHA256 of `id + issued_at` with client secret | ❌ | 0.8 |
-| Token revocation | `POST /services/oauth2/revoke` | ❌ | 0.8 |
-| Token introspection | `POST /services/oauth2/introspect` | ❌ | 0.8 |
-| UserInfo | `GET /services/oauth2/userinfo` | ❌ | 0.9 |
-| Identity URL | `GET <id>` (`/id/<orgId>/<userId>`) | ❌ | 0.9 |
-| OIDC discovery + JWKS | `/.well-known/openid-configuration`, `/id/keys` | ❌ | 0.9 |
-| Client authentication methods | `client_secret_post`, `client_secret_basic`, none (public client with PKCE) | ✅ web-server flow (0.8.2), refresh token and client credentials (next release after 0.8.2) | — |
-| Authorize URL builder without a network call | `requestAuthCode()` performs an HTTP GET and returns the redirect target | 🟡 | 0.8 |
+| Typed token response | `access_token`, `refresh_token`, `instance_url`, `id`, `token_type`, `issued_at`, `signature`, `scope`, `id_token`, `sfdc_community_url`, `sfdc_community_id` | ✅ `parseTokenResponse` returns a `TokenResponse` (0.9.0); methods still return `AxiosResponse` | — |
+| Response signature check | HMAC-SHA256 of `id + issued_at` with client secret | ❌ | 0.9 |
+| Token revocation | `POST /services/oauth2/revoke` | ❌ | 0.9 |
+| Token introspection | `POST /services/oauth2/introspect` | ❌ | 0.9 |
+| UserInfo | `GET /services/oauth2/userinfo` | ❌ | 0.10 |
+| Identity URL | `GET <id>` (`/id/<orgId>/<userId>`) | ❌ | 0.10 |
+| OIDC discovery + JWKS | `/.well-known/openid-configuration`, `/id/keys` | ❌ | 0.10 |
+| Client authentication methods | `client_secret_post`, `client_secret_basic`, none (public client with PKCE) | ✅ web-server flow (0.8.2), refresh token and client credentials (0.9.0) | — |
+| Authorize URL builder without a network call | `requestAuthCode()` performs an HTTP GET and returns the redirect target | 🟡 | 0.9 |
 | Custom token-endpoint host for JWT | `loginUrl` sets both `aud` and the POST host | ✅ (0.8.0) | — |
-| Experience Cloud / community endpoints | `https://<site>/services/oauth2/...` | 🟡 works via `host`; untested, undocumented | 0.9 |
+| Experience Cloud / community endpoints | `https://<site>/services/oauth2/...` | 🟡 works via `host`; untested, undocumented | 0.10 |
 | `format` / `Accept` on token endpoint | `format=json\|urlencoded\|xml` | ⛔ JSON only | never |
-| Token lifecycle helper | cache + auto-refresh + `instance_url` | ❌ | 0.10 |
-| Typed OAuth error codes | `invalid_grant`, `invalid_client`, `invalid_request`, `unsupported_grant_type`, `access_denied`, `authorization_pending`, `slow_down`, ... | ✅ `OAuthError` with `OAuthErrorCode` (next release after 0.8.2) | — |
+| Token lifecycle helper | cache + auto-refresh + `instance_url` | ❌ | 0.11 |
+| Typed OAuth error codes | `invalid_grant`, `invalid_client`, `invalid_request`, `unsupported_grant_type`, `access_denied`, `authorization_pending`, `slow_down`, ... | ✅ `OAuthError` with `OAuthErrorCode` (0.9.0) | — |
 
 ## 2. Phases
 
-### 0.8 — Foundation + the two flows everybody needs
+### 0.8 and 0.9 — Foundation + the two flows everybody needs
 
 Why first: refresh token and client credentials are the flows Salesforce
 itself recommends as replacements for username-password and remote device
 flow. They are also the smallest to implement once the foundation exists.
 
 1. ✅ **`TokenResponse` type** and `parseTokenResponse({ input: response })`
-   (shipped in the release after 0.8.2): validates the shape and never puts a
+   (shipped in 0.9.0): validates the shape and never puts a
    value in an error. Every existing method keeps returning `AxiosResponse` in
    0.x; the helper is additive. Removing the raw return is a 1.0 breaking
    change.
-2. ✅ **Typed OAuth errors** (shipped in the release after 0.8.2):
+2. ✅ **Typed OAuth errors** (shipped in 0.9.0):
    `OAuthError`, the same class as `OAuthRequestError`, carries `error` and
    `error_description` from the JSON body; redaction unchanged.
    `InvalidParameterError` and `TokenResponseError` are exported beside it.
@@ -86,10 +86,10 @@ flow. They are also the smallest to implement once the foundation exists.
    active (ECA "require secret for web server flow" off). The two flows below
    take the same option.
 4. ✅ **`SF_RefreshTokenConnect`** and `refresh(refreshToken)` on the web-server
-   class (shipped in the release after 0.8.2): `grant_type=refresh_token`,
+   class (shipped in 0.9.0): `grant_type=refresh_token`,
    `client_id`, optional `client_secret`. The docs say that `expires_in` is
    absent and that introspection is the way to learn token lifetime.
-5. ✅ **`SF_ClientCredentialsConnect`** (shipped in the release after 0.8.2):
+5. ✅ **`SF_ClientCredentialsConnect`** (shipped in 0.9.0):
    `grant_type=client_credentials`; secret in body or `Authorization: Basic`;
    the docs state the "run as" integration user and My Domain requirements.
 6. **Revoke** and **introspect** helpers (both authenticated with the client
@@ -106,7 +106,7 @@ Deliverables per flow: class + parameter interface + unit tests (happy path
 and two error cases minimum) + e2e test behind the existing `SF_*` env gate
 + README quick start + `examples/` entry + CHANGELOG entry + `llms.txt`.
 
-### 0.9 — Interactive and identity
+### 0.10 — Interactive and identity
 
 1. **Device flow**: `requestDeviceCode()` (`response_type=device_code`,
    returns `device_code`, `user_code`, `verification_uri`, `interval`) and
@@ -124,7 +124,7 @@ and two error cases minimum) + e2e test behind the existing `SF_*` env gate
 5. **Experience Cloud**: e2e coverage against a community host; document
    `sfdc_community_url` / `sfdc_community_id`.
 
-### 0.10 — Federation and ergonomics
+### 0.11 — Federation and ergonomics
 
 1. **SAML bearer assertion** flow (caller supplies the base64 assertion; the
    library never signs SAML).
@@ -166,7 +166,7 @@ and two error cases minimum) + e2e test behind the existing `SF_*` env gate
 - **Docs**: README "Which flow?" table updated in the same change; ECA
   wording first, Connected App second.
 
-## 4. Open questions to settle before 0.8
+## 4. Open questions
 
 1. Salesforce may accept `private_key_jwt` client authentication
    (`client_assertion`) on the token endpoint for ECAs — verify against a

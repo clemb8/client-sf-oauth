@@ -9,8 +9,8 @@ security issue, not only what a dependency scanner reports.
 
 | Version | Supported |
 |---|---|
-| 0.8.x | Yes — security fixes are released as patch versions |
-| < 0.8.0 | No — upgrade; 0.8.0 has no breaking changes and includes the trailing-slash fix (see `CHANGELOG.md`). 0.7.0 fixed several credential-exposure defects in earlier versions. |
+| 0.9.x | Yes — security fixes are released as patch versions |
+| < 0.9.0 | No — upgrade; 0.9.0 has no breaking changes. 0.8.2 stopped token requests from following redirects (see `CHANGELOG.md`). 0.7.0 fixed several credential-exposure defects in earlier versions. |
 
 ## Reporting a vulnerability
 

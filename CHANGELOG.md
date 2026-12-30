@@ -4,12 +4,14 @@
      `npm version`; its `version` hook stages this file into the release
      commit. Nothing regenerates this file, so nothing overwrites it. -->
 
-### Unreleased
+### v0.9.0 (2026/12/30)
 
 Adds the refresh-token and client-credentials flows, adds a typed token
 response, and exports the error classes. Every existing request, return value
 and error message is the same as in 0.8.2, except the request `SF_WebAppConnect`
-sends with `clientAuth: 'basic'` (see Fixed).
+sends with `clientAuth: 'basic'` (see Fixed). The unit suite grows from 102 to
+148 tests (307 cases with parameterised tables expanded), and line coverage of
+`src/` stays gated at 80 % (97.33 % at release).
 
 **Upgrading from 0.8.2 or 0.7.x needs no code change.** Every method still
 returns the `AxiosResponse`, `response.data.access_token` still works, and so

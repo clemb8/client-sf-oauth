@@ -63,7 +63,7 @@ npm install client-sf-oauth
   Every class and function in the [API reference](#api-reference) is available
   in all three shapes, and `instanceof` works on the error classes in each.
 
-  **Named ESM imports are not available in 0.8.x.** In native ESM,
+  **Named ESM imports are not available in 0.9.x.** In native ESM,
   `import { SF_JWTConnect } from 'client-sf-oauth'` fails with
   `SyntaxError: Named export 'SF_JWTConnect' not found`.
   The package ships CommonJS only, with no `exports` map or ESM build, and the
@@ -280,8 +280,8 @@ async function redeem(code: string, codeVerifier: string) {
 export { redeem };
 ```
 
-> **A missing secret now selects the public-client mode.** Before this
-> release, constructing `SF_WebAppConnect` without `clientSecret` threw. It now
+> **A missing secret now selects the public-client mode.** Before
+> 0.8.2, constructing `SF_WebAppConnect` without `clientSecret` threw. It now
 > succeeds, and a confidential app that forgot its secret fails at the first
 > token request (`invalid_client`) instead of at startup. If your app is
 > confidential, check that the secret is actually configured, or set
