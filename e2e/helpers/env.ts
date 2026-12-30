@@ -41,6 +41,19 @@ export const REQUIRED = {
     'SF_WEB_HOST',
     'SF_WEB_REDIRECT_URI',
   ],
+  // FR7.4 — opt-in: a refresh token can only be issued through a browser login.
+  refresh: [
+    'SF_WEB_CLIENT_ID',
+    'SF_WEB_HOST',
+    'SF_WEB_REDIRECT_URI',
+    'SF_WEB_REFRESH_TOKEN',
+  ],
+  // FR8.3
+  clientCredentials: [
+    'SF_CC_CLIENT_ID',
+    'SF_CC_CLIENT_SECRET',
+    'SF_CC_HOST',
+  ],
 } as const;
 
 export type FlowName = keyof typeof REQUIRED;
@@ -95,29 +108,31 @@ export function credentialValues(): Array<{ name: string; value: string }> {
     'SF_PASS_PASSWORD',
     'SF_PASS_USERTOKEN',
     'SF_WEB_CLIENT_SECRET',
+    'SF_WEB_REFRESH_TOKEN',
+    'SF_CC_CLIENT_SECRET',
   ];
   const named = names
     .map((name) => ({ name, value: process.env[name] ?? '' }))
     // A very short value would match by coincidence and make the assertion
     // meaningless, so only substantive secrets are searched for.
     .filter((entry) => entry.value.trim().length >= 8);
-  return [...named, ...webBasicCredential()];
+  return [...named, ...basicCredential('SF_WEB'), ...basicCredential('SF_CC')];
 }
 
 /**
- * BR6.1, NFR2.5 — the web client secret's other shape: the base64 part of the
+ * BR6.1, NFR2.5 — a client secret's other shape: the base64 part of the
  * `Authorization: Basic` value `clientAuth: 'basic'` sends. Derived the same
  * way `src/transport.ts` derives it (form-encode each value, join with `:`,
- * base64), under the synthetic name `SF_WEB_CLIENT_BASIC`. Only when both the
+ * base64), under the synthetic name `<prefix>_CLIENT_BASIC`. Only when both the
  * id and the secret are set; blank values count as unset.
  */
-function webBasicCredential(): Array<{ name: string; value: string }> {
-  const clientId = optionalEnv('SF_WEB_CLIENT_ID');
-  const clientSecret = optionalEnv('SF_WEB_CLIENT_SECRET');
+function basicCredential(prefix: 'SF_WEB' | 'SF_CC'): Array<{ name: string; value: string }> {
+  const clientId = optionalEnv(`${prefix}_CLIENT_ID`);
+  const clientSecret = optionalEnv(`${prefix}_CLIENT_SECRET`);
   if (clientId === undefined || clientSecret === undefined) {
     return [];
   }
   const formEncode = (value: string) => new URLSearchParams([['', value]]).toString().slice(1);
   const pair = `${formEncode(clientId)}:${formEncode(clientSecret)}`;
-  return [{ name: 'SF_WEB_CLIENT_BASIC', value: Buffer.from(pair, 'utf8').toString('base64') }];
+  return [{ name: `${prefix}_CLIENT_BASIC`, value: Buffer.from(pair, 'utf8').toString('base64') }];
 }

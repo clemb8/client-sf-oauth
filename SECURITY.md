@@ -24,7 +24,7 @@ security issue, not only what a dependency scanner reports.
    with `client-sf-oauth security` in the subject.
 
 Include the version, the flow involved (`SF_JWTConnect`, `SF_WebAppConnect`,
-`SF_PassConnect`), a description of the impact, and steps to reproduce. Do not
+`SF_ClientCredentialsConnect`, `SF_RefreshTokenConnect`, `SF_PassConnect`), a description of the impact, and steps to reproduce. Do not
 include real credentials, keys, or tokens in the report; describe them.
 
 **Response window.** This is a single-maintainer project. Expect an
@@ -54,10 +54,10 @@ by the unit suite (`npm test`, no network, no credentials):
   the assertion is out of scope; a value of the accepted form being sent
   somewhere else, or a rejected form slipping through, is in scope.
 - **Credentials in one place, never a URL.** Passwords, assertions,
-  authorization codes, and PKCE verifiers travel in a form-encoded request
-  body. A client secret travels in exactly one place per request, body or
-  `Authorization` header (`clientAuth: 'basic'` on `SF_WebAppConnect`), never
-  a URL; a public web-server client sends none. Nothing credential-bearing
+  authorization codes, PKCE verifiers, and refresh tokens travel in a
+  form-encoded request body. A client secret travels in exactly one place per
+  request, body or `Authorization` header (`clientAuth: 'basic'`), never a URL;
+  a public client sends none. Nothing credential-bearing
   goes in a query string, and every query-string value is percent-encoded.
 - **No redirects on token requests.** A token request does not follow an HTTP
   redirect, so a `3xx` answer cannot make the HTTP client re-send the body or
@@ -78,8 +78,8 @@ by the unit suite (`npm test`, no network, no credentials):
   `.env*` are ignored by both git and npm packing.
 
 Things the library deliberately does **not** do, so a report about them is a
-feature request rather than a vulnerability: token refresh, token revocation,
-token storage, and session management. Those belong to the consuming
+feature request rather than a vulnerability: automatic token refresh, token
+revocation, token storage, and session management. Those belong to the consuming
 application.
 
 Two limits to know when you use `parseTokenResponse`. A `TokenResponse` holds

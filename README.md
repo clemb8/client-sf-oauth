@@ -1,6 +1,6 @@
 # client-sf-oauth
 
-Get a Salesforce access token from Node.js with OAuth 2.0 — JWT bearer, web-server (authorization code) with PKCE, or username-password — in TypeScript with typed parameters.
+Get a Salesforce access token from Node.js with OAuth 2.0 — JWT bearer, client credentials, web-server (authorization code) with PKCE, refresh token, or username-password — in TypeScript with typed parameters.
 
 [![npm version](https://img.shields.io/npm/v/client-sf-oauth)](https://www.npmjs.com/package/client-sf-oauth)
 [![npm downloads](https://img.shields.io/npm/dm/client-sf-oauth)](https://www.npmjs.com/package/client-sf-oauth)
@@ -8,10 +8,10 @@ Get a Salesforce access token from Node.js with OAuth 2.0 — JWT bearer, web-se
 [![node](https://img.shields.io/node/v/client-sf-oauth)](https://github.com/clemb8/client-sf-oauth#install)
 
 The library does one thing: it turns a Connected App configuration plus a
-credential (a certificate, a browser login, or a password) into a Salesforce
-token response. It does not call the Salesforce data APIs, refresh tokens, or
-manage sessions — use the token it returns with any Salesforce REST, Bulk, or
-Tooling client.
+credential (a certificate, a client secret, a browser login, a refresh token,
+or a password) into a Salesforce token response. It does not call the
+Salesforce data APIs, store tokens, or manage sessions — use the token it
+returns with any Salesforce REST, Bulk, or Tooling client.
 
 ## Table of contents
 
@@ -19,6 +19,8 @@ Tooling client.
 - [Which flow?](#which-flow)
 - [Quick start: JWT bearer](#quick-start-jwt-bearer)
 - [Quick start: Web server flow with PKCE](#quick-start-web-server-flow-with-pkce)
+- [Quick start: Client credentials](#quick-start-client-credentials)
+- [Quick start: Refresh token](#quick-start-refresh-token)
 - [Quick start: Username/password (deprecated)](#quick-start-usernamepassword-deprecated)
 - [API reference](#api-reference)
 - [Errors](#errors)
@@ -78,6 +80,8 @@ The package ships `dist/` (JavaScript plus `.d.ts`), this README, `CHANGELOG.md`
 |---|---|---|
 | A backend service, scheduled job, CLI, or integration with no user present | **`SF_JWTConnect`** — a certificate registered on the Connected App replaces any password | `urn:ietf:params:oauth:grant-type:jwt-bearer` |
 | A web application where a user logs in through the browser | **`SF_WebAppConnect`** — the user authenticates with Salesforce directly; your app never sees their password. PKCE (`S256`) is on by default | `authorization_code` |
+| The same kind of backend, with a client secret instead of a certificate | **`SF_ClientCredentialsConnect`** — the token is issued for one "run as" integration user set on the app | `client_credentials` |
+| Holding a refresh token from an earlier browser login | **`SF_RefreshTokenConnect`**, or `refresh()` on your `SF_WebAppConnect` | `refresh_token` |
 | Stuck with a legacy org that still permits it | `SF_PassConnect` — **deprecated**, see [below](#quick-start-usernamepassword-deprecated) | `password` |
 
 Two rules apply to every flow:
@@ -230,10 +234,9 @@ verifier automatically.
 
 By default (`clientAuth: 'post'`) the token exchange sends the client secret as
 the `client_secret` field of the form-encoded request body, as every earlier
-release did. With `clientAuth: 'basic'` it travels only in an
-`Authorization: Basic` header (RFC 6749 §2.3.1) and the body carries
-`client_id` alone, which keeps the secret out of anything on the path that
-records request bodies. Both use the same consumer key and consumer secret of
+release did. With `clientAuth: 'basic'` the client id and secret travel only in
+an `Authorization: Basic` header (RFC 6749 §2.3.1) and neither is in the body,
+which keeps the secret out of anything on the path that records request bodies. Both use the same consumer key and consumer secret of
 your External Client App (or Connected App); the Salesforce token endpoint
 accepts either form. Either way the secret is sent in **exactly one place per
 request** and never in a URL, and the token request never follows a redirect.
@@ -285,20 +288,97 @@ export { redeem };
 > `clientAuth: 'basic'`, which still throws at construction without one. An
 > empty or blank `clientSecret` is still rejected.
 
+## Quick start: Client credentials
+
+Your service gets a token with its client id and secret alone. Two
+prerequisites on the Salesforce side:
+
+- The External Client App (or Connected App) has **Enable Client Credentials
+  Flow** on, and its policies name a **"run as" user**. Every token is issued
+  for that integration user, so give it only the permissions your service needs.
+- `host` is your org's **My Domain URL**. Salesforce refuses this grant on
+  `login.salesforce.com` and `test.salesforce.com`.
+
+```ts
+import { ClientCredentialsParameters, SF_ClientCredentialsConnect, parseTokenResponse } from 'client-sf-oauth';
+
+const parameters: ClientCredentialsParameters = {
+  host: process.env.SF_HOST!,                   // e.g. https://acme.my.salesforce.com
+  clientId: process.env.SF_CLIENT_ID!,
+  clientSecret: process.env.SF_CLIENT_SECRET!,  // required for this flow
+  // clientAuth: 'basic',                       // secret in the Authorization header instead of the body
+};
+
+async function main(): Promise<void> {
+  try {
+    const response = await new SF_ClientCredentialsConnect(parameters).requestAccessToken();
+    console.log('Token issued for', parseTokenResponse({ input: response }).instance_url);
+  } catch (error) {
+    console.error('Client credentials login failed:', error instanceof Error ? error.message : String(error));
+  }
+}
+
+main();
+```
+
+This flow gives no refresh token. Call `requestAccessToken()` again when
+Salesforce answers 401.
+
+## Quick start: Refresh token
+
+After a browser login, an app with the `refresh_token` scope also returns a
+refresh token. Exchange it for a new access token without the user. If you
+already have an `SF_WebAppConnect`, call `client.refresh(refreshToken)`: it
+sends the same request with the settings that client holds.
+
+```ts
+import { SF_RefreshTokenConnect, TokenResponse, parseTokenResponse } from 'client-sf-oauth';
+
+const client = new SF_RefreshTokenConnect({
+  host: process.env.SF_HOST ?? 'https://login.salesforce.com',
+  clientId: process.env.SF_CLIENT_ID!,
+  clientSecret: process.env.SF_CLIENT_SECRET!,
+});
+
+/** `save` replaces the refresh token you stored for this user. */
+async function refresh(stored: string, save: (refreshToken: string) => Promise<void>): Promise<TokenResponse> {
+  const token = parseTokenResponse({ input: await client.requestAccessToken(stored) });
+  if (token.refresh_token !== undefined) {
+    await save(token.refresh_token);   // the app rotates refresh tokens: the old one no longer works
+  }
+  return token;
+}
+
+export { refresh };
+```
+
+- **The response has no `expires_in`.** Refresh when Salesforce answers 401. To
+  read a token's lifetime, call Salesforce's introspection endpoint,
+  `<host>/services/oauth2/introspect`.
+- **With refresh token rotation on, a refresh token works once.** Save the new
+  one, and do not refresh the same token twice in parallel: the second request
+  fails with `invalid_grant`.
+- **`invalid_grant` means the user must log in again**: the refresh token was
+  revoked, has expired, or was already used.
+- A refresh token is a long-lived credential. Store it server-side, encrypted,
+  and never log it.
+- Omit `clientSecret` only when the app has "Require secret for Refresh Token
+  Flow" turned off.
+
 ## Quick start: Username/password (deprecated)
 
 **Salesforce is retiring this grant.** It is disabled by default on new orgs,
 and on many orgs the *Allow OAuth Username-Password Flows* setting no longer
 exists at all — so it cannot be enabled there by any configuration.
 
-It is also the weakest of the three: it sends a user's password and security
+It is also the weakest flow here: it sends a user's password and security
 token on every call, it cannot support multi-factor authentication, and it
 leaves your application holding a human credential rather than a scoped token.
-Prefer `SF_JWTConnect` for server-to-server work, or `SF_WebAppConnect` when a
+Prefer `SF_JWTConnect` or `SF_ClientCredentialsConnect` for server-to-server work, or `SF_WebAppConnect` when a
 user is present.
 
 `SF_PassConnect` still works where an org permits the grant, carries the same
-security fixes as the other two flows, and is **not scheduled for removal from
+security fixes as the other flows, and is **not scheduled for removal from
 this library**. The class is marked `@deprecated`, so editors flag it; the
 deprecation reflects Salesforce's direction, not ours.
 
@@ -360,9 +440,13 @@ The entry point exports the names below.
 |---|---|---|
 | `SF_JWTConnect` | class | JWT bearer flow |
 | `SF_WebAppConnect` | class | Web server (authorization code) flow with PKCE |
+| `SF_ClientCredentialsConnect` | class | Client credentials flow |
+| `SF_RefreshTokenConnect` | class | Refresh token flow |
 | `SF_PassConnect` | class (`@deprecated`) | Username-password flow |
 | `JWTParameters` | interface | `new SF_JWTConnect(parameters)` |
 | `WebAuthCodeParameters` | interface | `new SF_WebAppConnect(parameters)` |
+| `ClientCredentialsParameters` | interface | `new SF_ClientCredentialsConnect(parameters)` |
+| `RefreshTokenParameters` | interface | `new SF_RefreshTokenConnect(parameters)` |
 | `PassParameters` | interface | `new SF_PassConnect(parameters)` |
 | `WebAppParameters` | interface | Base of `WebAuthCodeParameters` (`clientId`, `clientSecret?`, `host`, `redirectURI`, `clientAuth?`) |
 | `parseTokenResponse` | function | Checks a token response and returns it with types (see [Token response](#token-response)) |
@@ -410,7 +494,7 @@ Constructor: `new SF_WebAppConnect(parameters: WebAuthCodeParameters)`
 | `host` | `string` | yes | Absolute `https:` login host; trailing slash optional | — |
 | `clientId` | `string` | yes | Connected App consumer key | — |
 | `clientSecret` | `string` | no | External Client App (or Connected App) consumer secret. Sent only on the token exchange, in exactly one place (see `clientAuth`), never in a URL. Omit it for a public client ("Require secret for Web Server Flow" off), where PKCE protects the exchange. When set it must be non-empty | — (public client) |
-| `clientAuth` | `'post' \| 'basic'` | no | Where the secret travels on the token exchange: `'post'` = the `client_secret` body field; `'basic'` = an `Authorization: Basic` header, with only `client_id` in the body. `'basic'` requires `clientSecret`. Never forwarded to the authorize URL | `'post'` |
+| `clientAuth` | `'post' \| 'basic'` | no | Where the secret travels on the token exchange: `'post'` = the `client_secret` body field; `'basic'` = an `Authorization: Basic` header that carries the client id and secret, with neither in the body. `'basic'` requires `clientSecret`. Never forwarded to the authorize URL | `'post'` |
 | `redirectURI` | `string` | yes | Callback URL, matched exactly against the Connected App | — |
 | `state` | `string` | no | Opaque value Salesforce echoes back on the callback; use it as the CSRF check | — |
 | `scope` | `string` | no | Space-separated scopes to request | Connected App defaults |
@@ -424,7 +508,38 @@ Constructor: `new SF_WebAppConnect(parameters: WebAuthCodeParameters)`
 |---|---|---|
 | `codeVerifier` (getter) | `string \| undefined` | The PKCE verifier bound to the last `requestAuthCode()` call, or the one supplied at construction. `undefined` before the first authorize request. Treat it as a credential |
 | `requestAuthCode()` | `Promise<string>` | Builds `<host>/services/oauth2/authorize?client_id&redirect_uri&response_type=code&code_challenge&code_challenge_method[&state&scope&...]`, performs the request server-side following Salesforce's redirects, and resolves to the URL to send the user's browser to |
-| `requestAccessTokenWithCode(code: string, codeVerifier?: string)` | `Promise<AxiosResponse>` | POSTs `grant_type=authorization_code`, `code`, `client_id`, `client_secret` (only with `clientAuth: 'post'`), `redirect_uri`, and `code_verifier` in the request body; with `clientAuth: 'basic'` the secret goes in the `Authorization` header instead. Does not follow redirects. An explicit `codeVerifier` wins over the instance's own; pass it whenever the callback is a different request from the authorize step. A public client (no `clientSecret`) throws before any network call when no verifier is known |
+| `requestAccessTokenWithCode(code: string, codeVerifier?: string)` | `Promise<AxiosResponse>` | POSTs `grant_type=authorization_code`, `code`, `client_id` and `client_secret` (only with `clientAuth: 'post'`; a public client sends `client_id` alone), `redirect_uri`, and `code_verifier` in the request body; with `clientAuth: 'basic'` both go in the `Authorization` header instead. Does not follow redirects. An explicit `codeVerifier` wins over the instance's own; pass it whenever the callback is a different request from the authorize step. A public client (no `clientSecret`) throws before any network call when no verifier is known |
+| `refresh(refreshToken: string)` | `Promise<AxiosResponse>` | Sends the request `SF_RefreshTokenConnect` sends, with this client's `host`, `clientId`, `clientSecret` and `clientAuth` |
+
+### SF_ClientCredentialsConnect
+
+Constructor: `new SF_ClientCredentialsConnect(parameters: ClientCredentialsParameters)`
+
+| Parameter | Type | Required | Meaning | Default |
+|---|---|---|---|---|
+| `host` | `string` | yes | Your org's My Domain URL, absolute `https:`; trailing slash optional | — |
+| `clientId` | `string` | yes | External Client App (or Connected App) consumer key | — |
+| `clientSecret` | `string` | yes | Its consumer secret | — |
+| `clientAuth` | `'post' \| 'basic'` | no | Where the secret travels, as on `SF_WebAppConnect` | `'post'` |
+
+| Method | Returns | What it does |
+|---|---|---|
+| `requestAccessToken()` | `Promise<AxiosResponse>` | POSTs `grant_type=client_credentials` with the client credential to `<host>/services/oauth2/token` |
+
+### SF_RefreshTokenConnect
+
+Constructor: `new SF_RefreshTokenConnect(parameters: RefreshTokenParameters)`
+
+| Parameter | Type | Required | Meaning | Default |
+|---|---|---|---|---|
+| `host` | `string` | yes | Absolute `https:` login host; trailing slash optional | — |
+| `clientId` | `string` | yes | External Client App (or Connected App) consumer key | — |
+| `clientSecret` | `string` | no | Its consumer secret. Omit it only when the app does not require one for the refresh token flow | — (public client) |
+| `clientAuth` | `'post' \| 'basic'` | no | Where the secret travels, as on `SF_WebAppConnect`. `'basic'` requires `clientSecret` | `'post'` |
+
+| Method | Returns | What it does |
+|---|---|---|
+| `requestAccessToken(refreshToken: string)` | `Promise<AxiosResponse>` | POSTs `grant_type=refresh_token`, `refresh_token` and the client credential to `<host>/services/oauth2/token`. A blank refresh token throws before any network call |
 
 ### SF_PassConnect (deprecated)
 
@@ -473,7 +588,7 @@ export { getToken };
 | `issued_at` | `string`, optional | Issue time, epoch milliseconds as a string. Absent on the JWT bearer flow |
 | `signature` | `string`, optional | Base64 HMAC-SHA256 of `id` + `issued_at`, keyed with the consumer secret. Absent on the JWT bearer flow. The parser does not verify it |
 | `scope` | `string`, optional | Granted scopes |
-| `refresh_token` | `string`, optional | Refresh token, when the app was granted one |
+| `refresh_token` | `string`, optional | Refresh token, when the app was granted one. After a refresh, present only when the app rotates refresh tokens |
 | `id_token` | `string`, optional | OpenID Connect ID token, when `openid` was granted. Not verified |
 | `sfdc_community_url`, `sfdc_community_id` | `string`, optional | Experience Cloud site, when the user logged in through one |
 | any other field | `unknown` | Kept as Salesforce sent it |
@@ -567,7 +682,7 @@ installed, because `instanceof` is false across copies.
 Three runnable projects live under `examples/` in the repository (they are not
 part of the npm package):
 
-- [`examples/JWTandPass`](https://github.com/clemb8/client-sf-oauth/tree/main/examples/JWTandPass) — TypeScript scripts for the JWT bearer flow and the deprecated password flow, with key-pair generation instructions.
+- [`examples/JWTandPass`](https://github.com/clemb8/client-sf-oauth/tree/main/examples/JWTandPass) — TypeScript scripts for the JWT bearer, client credentials and refresh token flows and the deprecated password flow, with key-pair generation instructions.
 - [`examples/WebApp`](https://github.com/clemb8/client-sf-oauth/tree/main/examples/WebApp) — an Express 5 application running the web server flow with per-request PKCE and a single-use `state` check.
 - [`examples/js/pass`](https://github.com/clemb8/client-sf-oauth/tree/main/examples/js/pass) — the password flow from plain CommonJS JavaScript.
 

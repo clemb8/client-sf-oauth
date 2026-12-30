@@ -9,8 +9,8 @@
  *
  * - **One placement per request.** The client secret goes either in the
  *   `client_secret` body field (`'post'`) or in an `Authorization: Basic` header
- *   (`'basic'`), never both and never in a URL. Without a secret (a public
- *   client) neither is sent. A flow cannot put `client_id` / `client_secret` in
+ *   (`'basic'`, which then carries the client id too), never both and never in a
+ *   URL. Without a secret (a public client) only `client_id` is sent. A flow cannot put `client_id` / `client_secret` in
  *   the body itself: Transport refuses, so a secret can never be placed twice.
  * - **No redirects on token POSTs.** Following a 307/308 makes the HTTP client
  *   re-send the body (and the header) to whatever `Location` names, so every
@@ -83,13 +83,16 @@ function basicAuthorization(credential: TransportCredential | undefined): string
   return `Basic ${Buffer.from(pair, 'utf8').toString('base64')}`;
 }
 
-/** The body fields for the credential: `client_id`, plus `client_secret` unless it goes in the header. */
+/**
+ * The body fields for the credential: none when it goes in the header. Salesforce
+ * refuses client credentials (`invalid_client`) when `client_id` is in both places.
+ */
 function credentialFields(credential: TransportCredential): readonly Field[] {
   const id: Field = ['client_id', credential.clientId];
-  if (credential.clientSecret === undefined || credential.clientAuth === 'basic') {
+  if (credential.clientSecret === undefined) {
     return [id];
   }
-  return [id, ['client_secret', credential.clientSecret]];
+  return credential.clientAuth === 'basic' ? [] : [id, ['client_secret', credential.clientSecret]];
 }
 
 function buildBody(params: PostFormParams): URLSearchParams {

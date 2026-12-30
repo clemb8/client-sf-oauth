@@ -19,6 +19,7 @@ import {
 import { joinUrl } from './url';
 import { assertValidVerifier, createPkcePair, deriveChallenge } from './pkce';
 import { get, postForm, TransportCredential } from './transport';
+import RefreshToken from './RefreshToken';
 
 export default class WebApp {
   private parameters: WebAuthCodeParameters;
@@ -146,5 +147,18 @@ export default class WebApp {
       credential: this.credential,
       credentialAfter: 'code',
     });
+  }
+
+  /**
+   * Exchange a refresh token for a new access token, with this client's host,
+   * id, secret and `clientAuth`. The same request as `SF_RefreshTokenConnect`.
+   *
+   * @param refreshToken  the `refresh_token` of an earlier login. A credential: never log it.
+   */
+  public async refresh(refreshToken: string): Promise<AxiosResponse> {
+    return new RefreshToken({
+      host: this.parameters.host,
+      ...this.credential,
+    }).requestAccessToken(refreshToken);
   }
 }

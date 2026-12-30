@@ -289,7 +289,7 @@ describe('SF_WebAppConnect clientAuth and public client (U4)', () => {
       Authorization: PLACEHOLDER_BASIC_HEADER,
     });
     expect(body).toBe(
-      `grant_type=authorization_code&code=test-auth-code&client_id=test-client-id&redirect_uri=${ENCODED_REDIRECT}&code_verifier=${VERIFIER}`
+      `grant_type=authorization_code&code=test-auth-code&redirect_uri=${ENCODED_REDIRECT}&code_verifier=${VERIFIER}`
     );
     expect(body).not.toContain(VALID_WEBAPP_PARAMETERS.clientSecret);
     expect(url).not.toContain(VALID_WEBAPP_PARAMETERS.clientSecret);

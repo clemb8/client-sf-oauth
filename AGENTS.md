@@ -9,9 +9,11 @@ machine summary is in `llms.txt`.
 Package facts you can rely on: CommonJS, Node `>=20`, bundled `.d.ts`. These
 names, and nothing else, are importable from the entry point:
 
-- Flows: `SF_JWTConnect`, `SF_WebAppConnect`, `SF_PassConnect`.
+- Flows: `SF_JWTConnect`, `SF_WebAppConnect`, `SF_ClientCredentialsConnect`,
+  `SF_RefreshTokenConnect`, `SF_PassConnect`.
 - Their parameters: `JWTParameters`, `WebAuthCodeParameters`,
-  `PassParameters`, `WebAppParameters`.
+  `ClientCredentialsParameters`, `RefreshTokenParameters`, `PassParameters`,
+  `WebAppParameters`.
 - Token response: `parseTokenResponse`, `TokenResponse`.
 - Errors: `OAuthError` (also exported as `OAuthRequestError`),
   `InvalidParameterError`, `TokenResponseError`, and the type `OAuthErrorCode`.
@@ -21,7 +23,9 @@ names, and nothing else, are importable from the entry point:
 | Situation | Use | Do not use |
 |---|---|---|
 | No human present: backend service, job, CLI, integration | `SF_JWTConnect` | `SF_PassConnect` |
+| The same, and the developer has a client secret rather than a certificate | `SF_ClientCredentialsConnect` | `SF_PassConnect` |
 | A human logs in through a browser | `SF_WebAppConnect` | `SF_PassConnect` |
+| An access token expired and you hold the user's refresh token | `SF_RefreshTokenConnect`, or `refresh()` on an existing `SF_WebAppConnect` | A new browser login |
 | The developer explicitly asks for username/password and their org still permits it | `SF_PassConnect`, and say it is deprecated | — |
 
 `SF_PassConnect` is `@deprecated`: Salesforce is retiring the grant, it is
@@ -61,7 +65,7 @@ export async function getSalesforceToken(): Promise<{ accessToken: string; insta
   with a lower-case DNS host (no IP address, no `localhost`) and no port, user
   info, query, fragment, percent-encoding or `.`/`..` path segment; read it from
   trusted configuration, never from end-user input.
-- The token is short-lived and the library does not refresh it. Call again when
+- The token is short-lived and this flow gives no refresh token. Call again when
   Salesforce answers 401.
 
 ## 3. Wire the web server flow with PKCE
@@ -131,8 +135,9 @@ Rules that are not optional:
   that verifier to the exchange yourself.
 - **`clientAuth` chooses where the client secret travels** on the token
   exchange: `'post'` (default) = the `client_secret` body field; `'basic'` = an
-  `Authorization: Basic` header, with only `client_id` in the body. Any other
-  value throws at construction, and `'basic'` without `clientSecret` throws.
+  `Authorization: Basic` header that carries the client id and secret, with
+  neither in the body. Any other value throws at construction, and `'basic'`
+  without `clientSecret` throws.
   Both work with the same consumer key and secret of the External Client App
   (or Connected App). Never put `clientAuth` in the authorize URL yourself; the
   library keeps it out.
@@ -256,7 +261,61 @@ export function describeLoginFailure(error: unknown): string {
   working. Use it only as the fallback, for example when two copies of the
   package are installed.
 
-## 7. Deprecated password flow, if you must
+## 7. Wire client credentials and refresh tokens
+
+```ts
+import {
+  SF_ClientCredentialsConnect,
+  SF_RefreshTokenConnect,
+  TokenResponse,
+  parseTokenResponse,
+} from 'client-sf-oauth';
+
+/** Server-to-server: the token belongs to the app's "run as" user. */
+export async function getServiceToken(): Promise<TokenResponse> {
+  const client = new SF_ClientCredentialsConnect({
+    host: process.env.SF_HOST!,                  // My Domain URL, not login.salesforce.com
+    clientId: process.env.SF_CLIENT_ID!,
+    clientSecret: process.env.SF_CLIENT_SECRET!, // required for this flow
+  });
+  return parseTokenResponse({ input: await client.requestAccessToken() });
+}
+
+/** Renew a user's access token. `save` replaces the stored refresh token. */
+export async function renewUserToken(
+  storedRefreshToken: string,
+  save: (refreshToken: string) => Promise<void>,
+): Promise<TokenResponse> {
+  const client = new SF_RefreshTokenConnect({
+    host: process.env.SF_HOST ?? 'https://login.salesforce.com',
+    clientId: process.env.SF_CLIENT_ID!,
+    clientSecret: process.env.SF_CLIENT_SECRET!,
+  });
+  const token = parseTokenResponse({ input: await client.requestAccessToken(storedRefreshToken) });
+  if (token.refresh_token !== undefined) {
+    await save(token.refresh_token);             // rotation: the old one no longer works
+  }
+  return token;
+}
+```
+
+- **Client credentials needs a "run as" user** on the External Client App (or
+  Connected App), and `host` must be the org's My Domain URL. Without either,
+  Salesforce refuses the login. Tell the developer to check both; do not retry.
+- **A refresh response has no `expires_in`.** Do not compute an expiry from it.
+  Refresh when Salesforce answers 401, or read the lifetime from
+  `<host>/services/oauth2/introspect`.
+- **Always save a returned `refresh_token`**, and never refresh the same token
+  twice in parallel. With rotation on, a refresh token works once.
+- **`invalid_grant` on a refresh is final**: send the user through a browser
+  login again.
+- **A refresh token is a long-lived credential.** Store it server-side and
+  encrypted, never in a browser or a log.
+- Both classes take `clientAuth` as in section 3. Omit `clientSecret` on
+  `SF_RefreshTokenConnect` only when the app does not require one for the
+  refresh token flow.
+
+## 8. Deprecated password flow, if you must
 
 ```ts
 import { SF_PassConnect, PassParameters, parseTokenResponse } from 'client-sf-oauth';

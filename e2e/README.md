@@ -12,7 +12,7 @@ npm run test:e2e  # this suite — live org, skips whatever it lacks credentials
 ## Quick start
 
 1. `cp .env.example .env`
-2. Fill in one flow's variables (you do not need all three)
+2. Fill in one flow's variables (you do not need them all)
 3. `npm run test:e2e`
 
 Suites whose variables are absent **skip and say which variables are
@@ -25,6 +25,8 @@ missing**, by name. Nothing fails just because you have not configured a flow.
 | `jwt.e2e.test.ts` | Fully | Mints a token, calls `userinfo` with it, revokes it |
 | `password.e2e.test.ts` | **Skipped — deprecated** | See below; its security coverage lives in the unit suite |
 | `webapp.e2e.test.ts` | Partly | The browser login step cannot be automated — see below |
+| `client-credentials.e2e.test.ts` | Fully | Mints a token with `clientAuth: 'post'` and `'basic'`, calls `userinfo`, revokes it |
+| `refresh.e2e.test.ts` | Partly | An invalid token is refused automatically, which proves the redaction only; the round trip needs a refresh token from a browser login |
 
 The tests do more than check for a 200. Each successful flow calls
 `/services/oauth2/userinfo` with the token it obtained, because a
@@ -51,8 +53,8 @@ strictly stronger evidence, and it is why this suite is worth the setup:
   and the code never appear in the URL.
 - With `clientAuth: 'basic'` the client secret travels in an
   `Authorization: Basic` header instead, so the leak check also searches for
-  that header's base64 value (`SF_WEB_CLIENT_BASIC`, derived from
-  `SF_WEB_CLIENT_ID` and `SF_WEB_CLIENT_SECRET` when both are set).
+  that header's base64 value (`SF_WEB_CLIENT_BASIC` and `SF_CC_CLIENT_BASIC`,
+  each derived from its `_CLIENT_ID` and `_CLIENT_SECRET` when both are set).
 
 If a failure message names a variable, it is telling you that variable's value
 leaked into an error. The message never prints the value itself.
@@ -60,9 +62,9 @@ leaked into an error. The message never prints the value itself.
 ## Org setup
 
 You need a Salesforce Developer Edition org — free at
-<https://developer.salesforce.com/signup>. One org can serve all three flows,
-but the flows want different Connected App settings, so **three separate
-Connected Apps is the simpler path**.
+<https://developer.salesforce.com/signup>. One org can serve every flow,
+but the flows want different app settings, so **one app per flow is the simpler
+path** (the refresh suite reuses the web-server app).
 
 Setup → App Manager → New Connected App, in all cases with *Enable OAuth
 Settings* checked and the scopes `api`, `refresh_token` and `openid`.
@@ -91,6 +93,16 @@ Settings* checked and the scopes `api`, `refresh_token` and `openid`.
 
 Connected App changes take a few minutes to propagate. A first run failing
 with `invalid_client_id` usually just means "wait and retry".
+
+### Client credentials
+
+1. On the External Client App (or Connected App), check **Enable Client
+   Credentials Flow**.
+2. In the app's policies, set the **"run as" user**. Every token is issued for
+   that user, so give it only the permissions the test needs.
+3. `SF_CC_HOST` is your org's My Domain URL
+   (`https://<your-domain>.my.salesforce.com`). Salesforce refuses this grant on
+   `login.salesforce.com` and `test.salesforce.com`.
 
 ### Username-Password (deprecated — usually not runnable)
 
@@ -190,6 +202,24 @@ The code is single-use. Re-running the test again with the same value will
 correctly fail with `invalid_grant`. The verifier is a secret for as long as
 the code is valid: clear both variables afterwards.
 
+## Refreshing a token by hand
+
+The refresh suite uses the web-server app and needs the `refresh_token` scope
+on it. Follow steps 1 to 3 above, then redeem the code yourself instead of
+running the suite:
+
+```
+SF_WEB_AUTH_CODE=<code> SF_WEB_CODE_VERIFIER=<verifier> node --env-file=.env -e "
+const { SF_WebAppConnect } = require('./dist');
+const client = new SF_WebAppConnect({ host: process.env.SF_WEB_HOST, clientId: process.env.SF_WEB_CLIENT_ID, clientSecret: process.env.SF_WEB_CLIENT_SECRET || undefined, redirectURI: process.env.SF_WEB_REDIRECT_URI });
+client.requestAccessTokenWithCode(process.env.SF_WEB_AUTH_CODE, process.env.SF_WEB_CODE_VERIFIER).then((r) => console.log('SF_WEB_REFRESH_TOKEN=' + r.data.refresh_token), (e) => console.error(e.message));
+"
+```
+
+This prints a live credential to your terminal. Put it in `.env`, run
+`npm run test:e2e`, then clear it. If the app rotates refresh tokens, the run
+consumes the value and a second run fails with `invalid_grant`.
+
 ## Safety notes
 
 - **`.env` is gitignored.** So are `*.pem` and `*.key`. Verify with
@@ -213,4 +243,7 @@ the code is valid: clear both variables afterwards.
 | `invalid_grant` on password | Wrong password, a missing security token, or the grant is disabled org-wide — the flow is deprecated and usually not runnable |
 | `redirect_uri_mismatch` | The Callback URL and `SF_WEB_REDIRECT_URI` differ |
 | `invalid_client` on Web Server | No `SF_WEB_CLIENT_SECRET` but the app requires one, or the secret does not belong to `SF_WEB_CLIENT_ID` |
+| `invalid_grant` on client credentials | `SF_CC_HOST` is not the org's My Domain URL, or the app has no "run as" user |
+| `unknown_error` on refresh | Salesforce does not recognise the refresh token at all, for example a truncated value. It answers this before checking the client secret |
+| `invalid_grant` on refresh | The refresh token was revoked, has expired, or was already rotated |
 | Suite skipped unexpectedly | A variable is empty. The skip reason names which. |

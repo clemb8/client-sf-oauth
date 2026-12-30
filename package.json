@@ -1,7 +1,7 @@
 {
   "name": "client-sf-oauth",
   "version": "0.8.2",
-  "description": "Get a Salesforce access token from Node.js with OAuth 2.0 — JWT bearer, web-server (authorization code) with PKCE, or username-password — in TypeScript with typed parameters.",
+  "description": "Get a Salesforce access token from Node.js with OAuth 2.0 — JWT bearer, client credentials, web-server (authorization code) with PKCE, refresh token, or username-password — in TypeScript with typed parameters.",
   "keywords": [
     "salesforce",
     "salesforce-api",
@@ -13,6 +13,8 @@
     "pkce",
     "authorization-code",
     "web-server-flow",
+    "client-credentials",
+    "refresh-token",
     "connected-app",
     "access-token",
     "typescript",
