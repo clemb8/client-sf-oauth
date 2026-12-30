@@ -110,6 +110,8 @@ describe('examples (US11.2)', () => {
       expect.arrayContaining([
         path.join('JWTandPass', 'exampleJWT.ts'),
         path.join('JWTandPass', 'examplePass.ts'),
+        path.join('JWTandPass', 'exampleClientCredentials.ts'),
+        path.join('JWTandPass', 'exampleRefresh.ts'),
         path.join('WebApp', 'index.ts'),
         path.join('js', 'pass', 'index.js'),
       ])

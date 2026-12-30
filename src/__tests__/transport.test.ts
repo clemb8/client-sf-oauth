@@ -121,7 +121,7 @@ describe('transport', () => {
   });
 
   // BR2.2, BR2.3 — AC3.1.1: exact bytes, RFC 6749 form encoding before base64
-  it("BR2.3: 'basic' sends the exact Authorization bytes and no client_secret in the body", async () => {
+  it("BR2.3: 'basic' sends the exact Authorization bytes and no credential in the body", async () => {
     await postForm({
       host: HOST,
       path: PATH,
@@ -135,8 +135,8 @@ describe('transport', () => {
     expect(config?.headers?.Authorization).toBe(
       'Basic bXkraWQ6YSUzQWIlMjVjJTJCZColMjElMjclMjglMjklN0U='
     );
-    expect(body).toBe('grant_type=g&client_id=my+id');
-    expect(body).not.toContain('client_secret');
+    // Verified live: Salesforce refuses client credentials when client_id is in the body too.
+    expect(body).toBe('grant_type=g');
     expect(String(url)).not.toContain('a%3Ab');
   });
 

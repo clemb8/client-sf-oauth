@@ -11,7 +11,7 @@ import { postForm } from './transport';
  * setting no longer exists at all — so this flow cannot be enabled there by
  * any configuration.
  *
- * It is also the weakest of the three: it sends a user's password and security
+ * It is also the weakest flow here: it sends a user's password and security
  * token to the token endpoint on every call, it cannot support multi-factor
  * authentication, and it gives the client application a long-lived copy of a
  * human credential rather than a scoped token.
@@ -19,12 +19,15 @@ import { postForm } from './transport';
  * Use instead:
  * - {@link JWT} (`SF_JWTConnect`) for server-to-server integrations — a
  *   certificate replaces the password entirely;
+ * - {@link ClientCredentials} (`SF_ClientCredentialsConnect`) for the same when
+ *   a client secret is acceptable — the token is issued for the app's "run as"
+ *   user;
  * - {@link WebApp} (`SF_WebAppConnect`) when a human is present — the user
  *   authenticates with Salesforce directly and your application never sees
  *   their password.
  *
  * This class remains functional and supported for orgs that still permit the
- * grant, and it carries the same security fixes as the other two flows. It is
+ * grant, and it carries the same security fixes as the other flows. It is
  * not scheduled for removal from this library; the deprecation reflects
  * Salesforce's own direction, not an intent to drop it.
  */

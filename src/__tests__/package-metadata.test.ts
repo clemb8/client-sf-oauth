@@ -20,10 +20,14 @@ const ENTRY_POINT_EXPORTS = [
   'SF_JWTConnect',
   'SF_PassConnect',
   'SF_WebAppConnect',
+  'SF_RefreshTokenConnect',
+  'SF_ClientCredentialsConnect',
   'JWTParameters',
   'PassParameters',
   'WebAppParameters',
   'WebAuthCodeParameters',
+  'RefreshTokenParameters',
+  'ClientCredentialsParameters',
   'parseTokenResponse',
   'TokenResponse',
   'TokenResponseError',
@@ -489,6 +493,38 @@ describe('typed errors and responses in the documents (US2.3, US11.1)', () => {
     const readme = read('README.md');
     expect(readme).toMatch(/\bOAuthError\b[^}]*\} = require\('client-sf-oauth'\)/);
     expect(readme).toMatch(/\bOAuthError\b[^}]*\} = pkg;/);
+  });
+});
+
+/** Statements that were true before the library had a refresh grant. */
+const NO_REFRESH_STATEMENTS = [
+  /does not[^.]*\brefresh tokens/i,
+  /library does not refresh/i,
+  /vulnerability: token refresh/i,
+];
+
+describe('refresh and client credentials in the documents (US7.1, US8.1)', () => {
+  // FR7.3 — AC7.1.5
+  it('AC7.1.5: each document says a refresh response has no expires_in and where to read the lifetime', () => {
+    for (const file of CONSUMER_DOCUMENTS) {
+      expect(prose(file), file).toMatch(/no `expires_in`/);
+      expect(prose(file), file).toContain('/services/oauth2/introspect');
+    }
+  });
+
+  it('AC7.1.5: no document still says the library cannot refresh a token', () => {
+    for (const file of [...CONSUMER_DOCUMENTS, 'SECURITY.md', 'package.json']) {
+      for (const stale of NO_REFRESH_STATEMENTS) {
+        expect(prose(file), file).not.toMatch(stale);
+      }
+    }
+  });
+
+  // FR8.2 — AC8.1.6
+  it('AC8.1.6: each document names the "run as" user the client-credentials flow needs', () => {
+    for (const file of CONSUMER_DOCUMENTS) {
+      expect(prose(file), file).toMatch(/"run as" (integration )?user/i);
+    }
   });
 });
 

@@ -8,8 +8,8 @@ Baseline: **v0.8.2** ships three flows — JWT bearer (with a My Domain or
 Experience Cloud `loginUrl`), web-server (authorization code) with PKCE,
 `clientAuth` and public clients, and username-password (deprecated). Every
 method returns a raw `AxiosResponse`; there is no token lifecycle and no
-identity endpoint. The release after it adds the typed token response and the
-typed errors.
+identity endpoint. The release after it adds the refresh-token and
+client-credentials flows, the typed token response and the typed errors.
 
 Dates below come from Salesforce's published retirement schedule and shape
 the ordering:
@@ -32,8 +32,8 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · ⛔ deliberately skipped
 | 1 | Web server (authorization code) + PKCE | `response_type=code`, `grant_type=authorization_code` | ✅ | — |
 | 2 | JWT bearer | `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` | ✅ `loginUrl` sets a My Domain or Experience Cloud audience (0.8.0) | — |
 | 3 | Username-password | `grant_type=password` | ✅ deprecated | removed in 1.0 |
-| 4 | **Refresh token** | `grant_type=refresh_token` | ❌ | **0.8** |
-| 5 | **Client credentials** | `grant_type=client_credentials` | ❌ | **0.8** |
+| 4 | Refresh token | `grant_type=refresh_token` | ✅ (next release after 0.8.2) | — |
+| 5 | Client credentials | `grant_type=client_credentials` | ✅ (next release after 0.8.2) | — |
 | 6 | Device (IoT / CLI) | `response_type=device_code` then `grant_type=device` | ❌ | 0.9 |
 | 7 | Authorization code and credentials (headless login) | `response_type=code_credentials` | ❌ | 0.9 |
 | 8 | OpenID Connect on top of web server flow (`id_token`) | `scope=openid`, `nonce` | 🟡 `nonce` param accepted, `id_token` never verified | 0.9 |
@@ -56,7 +56,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · ⛔ deliberately skipped
 | UserInfo | `GET /services/oauth2/userinfo` | ❌ | 0.9 |
 | Identity URL | `GET <id>` (`/id/<orgId>/<userId>`) | ❌ | 0.9 |
 | OIDC discovery + JWKS | `/.well-known/openid-configuration`, `/id/keys` | ❌ | 0.9 |
-| Client authentication methods | `client_secret_post`, `client_secret_basic`, none (public client with PKCE) | ✅ web-server flow (0.8.2) | — |
+| Client authentication methods | `client_secret_post`, `client_secret_basic`, none (public client with PKCE) | ✅ web-server flow (0.8.2), refresh token and client credentials (next release after 0.8.2) | — |
 | Authorize URL builder without a network call | `requestAuthCode()` performs an HTTP GET and returns the redirect target | 🟡 | 0.8 |
 | Custom token-endpoint host for JWT | `loginUrl` sets both `aud` and the POST host | ✅ (0.8.0) | — |
 | Experience Cloud / community endpoints | `https://<site>/services/oauth2/...` | 🟡 works via `host`; untested, undocumented | 0.9 |
@@ -83,15 +83,15 @@ flow. They are also the smallest to implement once the foundation exists.
    `InvalidParameterError` and `TokenResponseError` are exported beside it.
 3. ✅ **Client authentication** (shipped in 0.8.2 on `SF_WebAppConnect`):
    `clientAuth: 'post' | 'basic'`; `clientSecret` is optional when PKCE is
-   active (ECA "require secret for web server flow" off). The new
-   confidential-client flows below take the same option.
-4. **`SF_RefreshTokenConnect`** (or `refresh(refreshToken)` on the web-server
-   class): `grant_type=refresh_token`, `client_id`, optional
-   `client_secret`, optional `format`. Document that `expires_in` is absent
-   and that introspection is the way to learn token lifetime.
-5. **`SF_ClientCredentialsConnect`**: `grant_type=client_credentials`;
-   secret in body or `Authorization: Basic`; validate `host` HTTPS; document
-   the "run as" integration user requirement.
+   active (ECA "require secret for web server flow" off). The two flows below
+   take the same option.
+4. ✅ **`SF_RefreshTokenConnect`** and `refresh(refreshToken)` on the web-server
+   class (shipped in the release after 0.8.2): `grant_type=refresh_token`,
+   `client_id`, optional `client_secret`. The docs say that `expires_in` is
+   absent and that introspection is the way to learn token lifetime.
+5. ✅ **`SF_ClientCredentialsConnect`** (shipped in the release after 0.8.2):
+   `grant_type=client_credentials`; secret in body or `Authorization: Basic`;
+   the docs state the "run as" integration user and My Domain requirements.
 6. **Revoke** and **introspect** helpers (both authenticated with the client
    secret, both POST, form-encoded, redacted on failure).
 7. ✅ **JWT audience / endpoint** override (shipped in 0.8.0):

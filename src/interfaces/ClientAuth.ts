@@ -3,7 +3,7 @@
  *
  * - `'post'` (the default): the client secret travels as the `client_secret`
  *   form field in the request body, as in every earlier release.
- * - `'basic'`: the client secret travels only in an `Authorization: Basic`
+ * - `'basic'`: the client id and secret travel only in an `Authorization: Basic`
  *   header (RFC 6749 §2.3.1), never in the body. Useful when something on the
  *   path (a proxy, an APM agent) records request bodies.
  *

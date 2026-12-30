@@ -6,8 +6,10 @@
 
 ### Unreleased
 
-Adds a typed token response and exports the error classes. Every request,
-return value and existing error message is the same as in 0.8.2.
+Adds the refresh-token and client-credentials flows, adds a typed token
+response, and exports the error classes. Every existing request, return value
+and error message is the same as in 0.8.2, except the request `SF_WebAppConnect`
+sends with `clientAuth: 'basic'` (see Fixed).
 
 **Upgrading from 0.8.2 or 0.7.x needs no code change.** Every method still
 returns the `AxiosResponse`, `response.data.access_token` still works, and so
@@ -15,6 +17,15 @@ does a check on the `client-sf-oauth:` message prefix.
 
 #### Added
 
+- `SF_ClientCredentialsConnect`: gets a token with the client id and secret
+  alone, for the "run as" user set on the External Client App (or Connected
+  App). `clientSecret` is required, and `host` must be the org's My Domain URL.
+- `SF_RefreshTokenConnect`: exchanges a refresh token for a new access token.
+  `clientSecret` is optional, for an app that does not require one.
+- `SF_WebAppConnect.refresh(refreshToken)`: the same request, with the settings
+  the client already holds.
+- Both new classes take `clientAuth: 'post' | 'basic'`. Their parameter types,
+  `ClientCredentialsParameters` and `RefreshTokenParameters`, are exported.
 - `parseTokenResponse({ input: response })` checks a token response and returns
   it as a `TokenResponse`. It accepts what a flow method resolves to, or its
   `data`. Fields Salesforce adds are kept and typed `unknown`.
@@ -28,8 +39,24 @@ does a check on the `client-sf-oauth:` message prefix.
 - `error_description` on `OAuthError`: the same value as `errorDescription`,
   under the name Salesforce uses.
 
+#### Fixed
+
+- `clientAuth: 'basic'` no longer repeats `client_id` in the request body: the
+  `Authorization: Basic` header carries it with the secret. With the client id
+  in both places, Salesforce refuses the client-credentials flow with
+  `invalid_client`. This also changes what `SF_WebAppConnect` sends on the code
+  exchange in this mode; `'post'` and public clients send what they sent before.
+
 #### Security
 
+- New credential in a request: a refresh token travels only in the form-encoded
+  body, never in a URL or an error, and no instance keeps it. The new flows use
+  the same request path as the others: one place for the secret, no redirects,
+  redacted errors.
+- New input validation: a missing or blank refresh token throws
+  `InvalidParameterError` with `field: 'refreshToken'` before any network call.
+- When the app rotates refresh tokens, the response carries a new one and the
+  old one stops working. Save it; the library stores nothing.
 - A thrown `OAuthError` carries one more property, `error_description`. It is a
   copy of `errorDescription`; nothing new is read from the response, and the
   request, the headers and the original rejection are still never attached.
