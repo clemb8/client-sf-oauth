@@ -5,8 +5,9 @@
  * pre-authorized. See e2e/README.md for the org-side setup.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SF_JWTConnect } from '../src/index';
+import { SF_JWTConnect, parseTokenResponse } from '../src/index';
 import { env, hasEnv, optionalEnv, skipReason } from './helpers/env';
 import { expectNoCredentialLeak, expectRedactedOAuthError, expectTokenResponse } from './helpers/assertions';
 import { fetchUserInfo, revokeToken } from './helpers/salesforce';
@@ -43,6 +44,15 @@ describe.skipIf(!run)(`JWT Bearer flow [${run ? 'live' : skipReason('jwt')}]`, (
     expect(response.status).toBe(200);
     const { access_token, instance_url } = expectTokenResponse(response.data);
     minted.push({ instanceUrl: instance_url, token: access_token });
+
+    // FR1.2, NFR3.2 — the parser accepts a real response and changes no value.
+    // Compare to field names only: a failed diff of the values would print the token.
+    const parsed = parseTokenResponse({ input: response });
+    const raw = response.data as Record<string, unknown>;
+    const changed = Object.keys(raw).filter(
+      (field) => !isDeepStrictEqual(parsed[field] ?? undefined, raw[field] ?? undefined),
+    );
+    expect(changed, 'fields the parser changed').toEqual([]);
 
     // The real assertion: the token works. A token-shaped string proves nothing.
     const userInfo = await fetchUserInfo(instance_url, access_token);

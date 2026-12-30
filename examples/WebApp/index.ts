@@ -1,6 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import express from 'express';
-import { SF_WebAppConnect, WebAuthCodeParameters } from 'client-sf-oauth';
+import {
+  InvalidParameterError,
+  OAuthError,
+  SF_WebAppConnect,
+  TokenResponseError,
+  WebAuthCodeParameters,
+  parseTokenResponse
+} from 'client-sf-oauth';
 
 const app = express();
 const port = 3000;
@@ -65,9 +72,9 @@ app.get('/oauth', async (req, res) => {
   // A fresh client per authorization: it generates this user's PKCE pair, and
   // `state` is a constructor parameter, so it has to be per-request too.
   const state = randomBytes(16).toString('base64url');
-  const connect = new SF_WebAppConnect({ ...parameters, state });
 
   try {
+    const connect = new SF_WebAppConnect({ ...parameters, state });
     const response = await connect.requestAuthCode();
 
     // The verifier is a credential. It stays server-side and is never sent to
@@ -75,10 +82,14 @@ app.get('/oauth', async (req, res) => {
     rememberAuthorization(state, connect.codeVerifier!);
 
     res.redirect(response);
-  } catch (ex: any) {
+  } catch (error) {
     // The library redacts what it throws; log the message only, and never
     // return the error text to the browser.
-    console.error('Authorization request failed:', ex?.message ?? ex);
+    if (error instanceof InvalidParameterError || error instanceof OAuthError) {
+      console.error('Authorization request failed:', error.message);
+    } else {
+      console.error('Authorization request failed: unexpected error.');
+    }
     res.status(502).send('Authorization request failed.');
   }
 });
@@ -110,11 +121,21 @@ app.get('/getAccessToken', async (req, res) => {
     const connect = new SF_WebAppConnect(parameters);
     const response = await connect.requestAccessTokenWithCode(code, authorization.codeVerifier);
 
-    // Never log the whole response: it carries the access token.
-    console.log('Access token acquired, expires:', response.data?.issued_at);
+    const token = parseTokenResponse({ input: response });
+
+    // Never log the token or the response: both carry the access token.
+    console.log('Token received for', token.instance_url);
     res.send('Access token acquired.');
-  } catch (ex: any) {
-    console.error('Token exchange failed:', ex?.message ?? ex);
+  } catch (error) {
+    if (
+      error instanceof OAuthError ||
+      error instanceof InvalidParameterError ||
+      error instanceof TokenResponseError
+    ) {
+      console.error('Token exchange failed:', error.message);
+    } else {
+      console.error('Token exchange failed: unexpected error.');
+    }
     res.status(502).send('Token exchange failed.');
   }
 });

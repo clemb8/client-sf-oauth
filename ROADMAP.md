@@ -7,8 +7,9 @@ Apps), while keeping the library small, typed and credential-safe.
 Baseline: **v0.8.2** ships three flows — JWT bearer (with a My Domain or
 Experience Cloud `loginUrl`), web-server (authorization code) with PKCE,
 `clientAuth` and public clients, and username-password (deprecated). Every
-method returns a raw `AxiosResponse`; there is no token lifecycle, no
-identity endpoint, and no typed token response.
+method returns a raw `AxiosResponse`; there is no token lifecycle and no
+identity endpoint. The release after it adds the typed token response and the
+typed errors.
 
 Dates below come from Salesforce's published retirement schedule and shape
 the ordering:
@@ -48,7 +49,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · ⛔ deliberately skipped
 
 | Item | Endpoint / parameter | Status | Target |
 |------|----------------------|--------|--------|
-| Typed token response | `access_token`, `refresh_token`, `instance_url`, `id`, `token_type`, `issued_at`, `signature`, `scope`, `id_token`, `sfdc_community_url`, `sfdc_community_id` | ❌ raw `AxiosResponse` | **0.8** |
+| Typed token response | `access_token`, `refresh_token`, `instance_url`, `id`, `token_type`, `issued_at`, `signature`, `scope`, `id_token`, `sfdc_community_url`, `sfdc_community_id` | ✅ `parseTokenResponse` returns a `TokenResponse` (next release after 0.8.2); methods still return `AxiosResponse` | — |
 | Response signature check | HMAC-SHA256 of `id + issued_at` with client secret | ❌ | 0.8 |
 | Token revocation | `POST /services/oauth2/revoke` | ❌ | 0.8 |
 | Token introspection | `POST /services/oauth2/introspect` | ❌ | 0.8 |
@@ -61,7 +62,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · ⛔ deliberately skipped
 | Experience Cloud / community endpoints | `https://<site>/services/oauth2/...` | 🟡 works via `host`; untested, undocumented | 0.9 |
 | `format` / `Accept` on token endpoint | `format=json\|urlencoded\|xml` | ⛔ JSON only | never |
 | Token lifecycle helper | cache + auto-refresh + `instance_url` | ❌ | 0.10 |
-| Typed OAuth error codes | `invalid_grant`, `invalid_client`, `invalid_request`, `unsupported_grant_type`, `access_denied`, `authorization_pending`, `slow_down`, ... | 🟡 generic `TransportError` | 0.8 |
+| Typed OAuth error codes | `invalid_grant`, `invalid_client`, `invalid_request`, `unsupported_grant_type`, `access_denied`, `authorization_pending`, `slow_down`, ... | ✅ `OAuthError` with `OAuthErrorCode` (next release after 0.8.2) | — |
 
 ## 2. Phases
 
@@ -71,12 +72,15 @@ Why first: refresh token and client credentials are the flows Salesforce
 itself recommends as replacements for username-password and remote device
 flow. They are also the smallest to implement once the foundation exists.
 
-1. **`TokenResponse` type** and a `parseTokenResponse(response)` helper
-   (validate shape, never log the body). Every existing method keeps
-   returning `AxiosResponse` in 0.x; the helper is additive. Removing the
-   raw return is a 1.0 breaking change.
-2. **Typed OAuth errors**: `OAuthError extends TransportError` carrying
-   `error` and `error_description` from the JSON body; redaction unchanged.
+1. ✅ **`TokenResponse` type** and `parseTokenResponse({ input: response })`
+   (shipped in the release after 0.8.2): validates the shape and never puts a
+   value in an error. Every existing method keeps returning `AxiosResponse` in
+   0.x; the helper is additive. Removing the raw return is a 1.0 breaking
+   change.
+2. ✅ **Typed OAuth errors** (shipped in the release after 0.8.2):
+   `OAuthError`, the same class as `OAuthRequestError`, carries `error` and
+   `error_description` from the JSON body; redaction unchanged.
+   `InvalidParameterError` and `TokenResponseError` are exported beside it.
 3. ✅ **Client authentication** (shipped in 0.8.2 on `SF_WebAppConnect`):
    `clientAuth: 'post' | 'basic'`; `clientSecret` is optional when PKCE is
    active (ECA "require secret for web server flow" off). The new

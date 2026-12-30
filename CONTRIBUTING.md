@@ -61,6 +61,9 @@ blame view skips it automatically, and a local checkout does after
   `src/__tests__/package-metadata.test.ts` checks the package metadata and the
   documentation files. Keep samples complete (imports included) and free of
   real hostnames other than Salesforce's login hosts.
+- The projects under `examples/` are tested the same way:
+  `src/__tests__/examples.test.ts` compiles them against `src/index.ts` and
+  fails when one passes a token, a response or an error object to the console.
 - The end-to-end suite talks to a real Salesforce org and needs the variables
   listed in `.env.example`. Setup for each flow, what each suite proves, and
   why the web server flow cannot be fully automated are all in
@@ -79,17 +82,28 @@ blame view skips it automatically, and a local checkout does after
 
 ## Releasing (maintainer)
 
-1. Add the entry for the new version to `CHANGELOG.md` **before** bumping.
-   The `version` npm script stages `CHANGELOG.md` into the release commit, and
-   nothing regenerates the file.
-2. `npm version patch` (or `minor` / `major`). The project `.npmrc` makes the
+1. **Before** bumping, prepare the release in one pull request, and run
+   `npm run check` on it before merging:
+   - `CHANGELOG.md`: add the entry for the new version, or replace its
+     `### Unreleased` heading, as `### vX.Y.Z (YYYY/MM/DD)`. The tests read the
+     version from that heading. Nothing regenerates the file.
+   - `examples/`: raise the `client-sf-oauth` minimum in the three
+     `package.json` files to that version, because the examples use what it adds.
+   - `SECURITY.md`: for a new minor or major version, add its line to the
+     supported versions.
+   - `ROADMAP.md`: replace "the release after" the previous version with the
+     new version.
+2. Merge the pull request.
+3. `npm version patch` (or `minor` / `major`). The project `.npmrc` makes the
    commit subject `chore: release <version>`, and the `postversion` script
    prints the push instructions.
-3. `npm pack --dry-run` and confirm the file list is `dist/`, `README.md`,
+4. `npm pack --dry-run` and confirm the file list is `dist/`, `README.md`,
    `CHANGELOG.md`, `License.txt`, `llms.txt`, `AGENTS.md`, `SECURITY.md`,
    `CONTRIBUTING.md`, and `package.json` — nothing from `src/`, `e2e/`,
    `examples/`, `ROADMAP.md`, or any `.env*`, `*.pem`, `*.key` file.
-4. `git push && git push --tags`, then `npm publish`.
+5. `git push && git push --tags`, then `npm publish`.
+6. Once the version is on npm, run `npm install` in each example to refresh
+   its lockfile, and merge that as a follow-up change.
 
 Publishing is a deliberate, irreversible act: a published version cannot be
 recalled, only deprecated.

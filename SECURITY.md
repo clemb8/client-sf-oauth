@@ -67,6 +67,10 @@ by the unit suite (`npm test`, no network, no credentials):
   HTTP status and Salesforce's `error` / `error_description`. The request
   body, URL, headers, and the original transport rejection are never attached,
   not even as `cause`.
+- **Parse errors without values.** When `parseTokenResponse` refuses a response,
+  the `TokenResponseError` names the field and carries nothing read from the
+  response: no value, no body, no `cause`. `instance_url` is accepted only as
+  an absolute `https:` URL.
 - **PKCE on the web server flow.** `SF_WebAppConnect` generates a
   `crypto.randomBytes`-based verifier and an `S256` challenge, and never places
   the verifier in a URL.
@@ -77,3 +81,7 @@ Things the library deliberately does **not** do, so a report about them is a
 feature request rather than a vulnerability: token refresh, token revocation,
 token storage, and session management. Those belong to the consuming
 application.
+
+Two limits to know when you use `parseTokenResponse`. A `TokenResponse` holds
+the tokens in clear, so never log one. The parser checks the shape of the
+response but not its `signature`, so it does not prove that Salesforce sent it.

@@ -10,11 +10,12 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = path.resolve(__dirname, '../..');
 
-/** The names `src/index.ts` exports. */
+/** The names `src/index.ts` exports, types included. */
 const ENTRY_POINT_EXPORTS = [
   'SF_JWTConnect',
   'SF_PassConnect',
@@ -23,6 +24,13 @@ const ENTRY_POINT_EXPORTS = [
   'PassParameters',
   'WebAppParameters',
   'WebAuthCodeParameters',
+  'parseTokenResponse',
+  'TokenResponse',
+  'TokenResponseError',
+  'OAuthError',
+  'OAuthRequestError',
+  'OAuthErrorCode',
+  'InvalidParameterError',
 ];
 
 /** FR1.2 / NFR5: the mechanisms every description surface must name. */
@@ -69,6 +77,7 @@ interface PackageManifest {
   type?: unknown;
   files?: unknown;
   scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   husky?: unknown;
   'lint-staged'?: unknown;
@@ -190,6 +199,32 @@ describe('package.json metadata (FR1)', () => {
   });
 });
 
+/** The names a module exports, as the type checker resolves them. */
+function exportedNames(file: string): string[] {
+  const program = ts.createProgram([file], { noEmit: true, skipLibCheck: true, types: [] });
+  const checker = program.getTypeChecker();
+  const source = program.getSourceFile(file);
+  const symbol = source && checker.getSymbolAtLocation(source);
+  return symbol ? checker.getExportsOfModule(symbol).map((exported) => exported.name) : [];
+}
+
+describe('entry point (US11.1)', () => {
+  // FR11.1, BR5.2 — AC11.1.2
+  it('AC11.1.2: src/index.ts exports exactly the documented names', () => {
+    expect(exportedNames(path.join(ROOT, 'src/index.ts')).sort()).toEqual(
+      [...ENTRY_POINT_EXPORTS].sort()
+    );
+  });
+
+  // NFR6.2 — AC11.1.5
+  it('AC11.1.5: the runtime dependencies are exactly axios and jsonwebtoken', () => {
+    expect(Object.keys(readManifest().dependencies ?? {}).sort()).toEqual([
+      'axios',
+      'jsonwebtoken',
+    ]);
+  });
+});
+
 describe('license file (FR2)', () => {
   it('FR2.1: License.txt carries the MIT text with the corrected copyright line', () => {
     const license = read('License.txt');
@@ -242,8 +277,6 @@ describe('README (FR3)', () => {
       expect(readme).toContain(field);
     }
     expect(readme).toContain('`client-sf-oauth:`');
-    // The FR3.6 "not exported from the entry point" assertion was removed by
-    // US12.1 (AC12.1.1); US2.3 asserts the inverse once the error classes ship.
   });
 
   it('FR3.7 / FR3.8: links to existing example directories and community files, and states the MIT license', () => {
@@ -298,8 +331,6 @@ describe('AGENTS.md (FR5)', () => {
     }
     expect(agents).toMatch(/single-use/);
     expect(agents).toMatch(/[Nn]ever log the caught error object/);
-    // The "not exported from the entry point" assertion was removed by US12.1
-    // (AC12.1.1); US2.3 asserts the inverse once the error classes ship.
     expect(agents).toMatch(/requestAccessTokenWithCode\(code, codeVerifier\)/);
   });
 });
@@ -405,6 +436,62 @@ describe('community files (FR8)', () => {
   });
 });
 
+/** The documents a consumer, or its coding assistant, reads. */
+const CONSUMER_DOCUMENTS = ['README.md', 'AGENTS.md', 'llms.txt'];
+
+/** Statements that were true before the typed surface shipped. */
+const STALE_STATEMENTS = [
+  /not exported from the entry point/i,
+  /seven (exports|names)/i,
+  /typed `any`/i,
+  /secrets? travels? only in (the )?request bod(y|ies)/i,
+];
+
+/** A document on one line and without Markdown emphasis, so a wrapped sentence still matches. */
+function prose(relativePath: string): string {
+  return read(relativePath).replace(/\*\*/g, '').replace(/\s+/g, ' ');
+}
+
+describe('typed errors and responses in the documents (US2.3, US11.1)', () => {
+  // FR2.6, BR6.1 — AC1.2.4, AC2.3.3, AC11.1.7
+  it('AC2.3.3: each document checks instanceof first and keeps the prefix as the fallback', () => {
+    for (const file of CONSUMER_DOCUMENTS) {
+      const text = prose(file);
+      for (const name of ['OAuthError', 'InvalidParameterError', 'TokenResponseError']) {
+        expect(text, `${file} must show instanceof ${name}`).toContain(`instanceof ${name}`);
+      }
+      const fallback = text.indexOf("message.startsWith('client-sf-oauth:')");
+      expect(fallback, `${file} must keep the prefix fallback`).toBeGreaterThan(
+        text.indexOf('instanceof OAuthError')
+      );
+    }
+  });
+
+  // BR6.1 — AC2.3.2, AC11.1.6
+  it('AC2.3.2: no document carries a statement the typed surface made false', () => {
+    for (const file of [...CONSUMER_DOCUMENTS, 'SECURITY.md', 'package.json']) {
+      for (const stale of STALE_STATEMENTS) {
+        expect(prose(file), file).not.toMatch(stale);
+      }
+    }
+  });
+
+  // NFR2.5
+  it('NFR2.5: each document shows the parser and says never to log a TokenResponse', () => {
+    for (const file of CONSUMER_DOCUMENTS) {
+      expect(prose(file), file).toMatch(/parseTokenResponse\(\{ input: /);
+      expect(prose(file), file).toMatch(/never log a `TokenResponse`/i);
+    }
+  });
+
+  // BR6.2 — AC2.3.4
+  it('AC2.3.4: the README takes the error classes from CommonJS and from native ESM', () => {
+    const readme = read('README.md');
+    expect(readme).toMatch(/\bOAuthError\b[^}]*\} = require\('client-sf-oauth'\)/);
+    expect(readme).toMatch(/\bOAuthError\b[^}]*\} = pkg;/);
+  });
+});
+
 describe('consistency across surfaces (NFR5)', () => {
   it('names the same mechanisms in package.json, the README opening, and the llms.txt summary', () => {
     const description = readManifest().description ?? '';
@@ -460,6 +547,33 @@ describe('native ESM import guidance (Build and Test loop-back 1, A4)', () => {
         0
       );
       expect(named.stderr).toContain("Named export 'SF_JWTConnect' not found");
+    }
+  );
+
+  // BR6.2 — AC2.3.4. Reads dist/ as built: after a change to src/, run `npm run build`.
+  it(
+    'AC2.3.4: instanceof holds on the dist/ error classes from native ESM and CommonJS [skipped until `npm run build` creates dist/]',
+    { skip: !distExists, timeout: SPAWN_TIMEOUT_MS },
+    () => {
+      const checks = `
+        const { SF_JWTConnect, OAuthError, OAuthRequestError, InvalidParameterError, TokenResponseError, parseTokenResponse } = pkg;
+        const caught = (action) => { try { action(); } catch (error) { return error; } };
+        const ok = caught(() => new SF_JWTConnect({})) instanceof InvalidParameterError
+          && caught(() => parseTokenResponse()) instanceof TokenResponseError
+          && new OAuthError('x') instanceof OAuthRequestError;
+        if (!ok) process.exit(1);`;
+
+      const esm = runEsm(
+        `import pkg from ${JSON.stringify(pathToFileURL(distIndex).href)}; ${checks}`
+      );
+      expect(esm.status, esm.stderr).toBe(0);
+
+      const commonJs = spawnSync(
+        process.execPath,
+        ['-e', `const pkg = require(${JSON.stringify(distIndex)}); ${checks}`],
+        { cwd: ROOT, encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS }
+      );
+      expect(commonJs.status, commonJs.stderr).toBe(0);
     }
   );
 

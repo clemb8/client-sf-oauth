@@ -4,6 +4,8 @@
     "module": "commonjs",
     "rootDir": "./src/",
     "declaration": true,
+    // Every exported function and public member must declare its type: the .d.ts is the product.
+    "isolatedDeclarations": true,
     "outDir": "./dist/",
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,

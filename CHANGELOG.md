@@ -4,6 +4,44 @@
      `npm version`; its `version` hook stages this file into the release
      commit. Nothing regenerates this file, so nothing overwrites it. -->
 
+### Unreleased
+
+Adds a typed token response and exports the error classes. Every request,
+return value and existing error message is the same as in 0.8.2.
+
+**Upgrading from 0.8.2 or 0.7.x needs no code change.** Every method still
+returns the `AxiosResponse`, `response.data.access_token` still works, and so
+does a check on the `client-sf-oauth:` message prefix.
+
+#### Added
+
+- `parseTokenResponse({ input: response })` checks a token response and returns
+  it as a `TokenResponse`. It accepts what a flow method resolves to, or its
+  `data`. Fields Salesforce adds are kept and typed `unknown`.
+- `TokenResponseError`, thrown when a response is not a usable token. `field`
+  names the missing or invalid field, or `body` when there is no JSON object.
+- `OAuthError`, `OAuthRequestError` and `InvalidParameterError` are exported,
+  so `instanceof` works. `OAuthError` and `OAuthRequestError` are the same
+  class; `error.name` stays `'OAuthRequestError'`.
+- `OAuthErrorCode`, the OAuth error codes Salesforce documents. The `error`
+  property suggests them in editors and still accepts any other string.
+- `error_description` on `OAuthError`: the same value as `errorDescription`,
+  under the name Salesforce uses.
+
+#### Security
+
+- A thrown `OAuthError` carries one more property, `error_description`. It is a
+  copy of `errorDescription`; nothing new is read from the response, and the
+  request, the headers and the original rejection are still never attached.
+- A `TokenResponseError` carries the field name only: no value, no body and no
+  `cause`. `parseTokenResponse` accepts `instance_url` only as an absolute
+  `https:` URL.
+- If you redact `errorDescription` in your logs, redact `error_description` too.
+- A `TokenResponse` holds the tokens in clear: never log it. The parser does
+  not verify `signature`.
+- The JWT and password examples printed the whole token response. All examples
+  now print `instance_url` only, and a test checks what they pass to `console`.
+
 ### v0.8.2 (2026/12/07)
 
 Adds `clientAuth` and an optional client secret to the web-server flow, and
